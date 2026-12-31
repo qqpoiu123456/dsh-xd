@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileOutputStream
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -46,7 +47,24 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
         val c = Cipher.getInstance(TRANSFORM)
         c.init(Cipher.ENCRYPT_MODE, key())
         val enc = c.doFinal(value.toByteArray())
-        file.writeText(Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(enc, Base64.NO_WRAP))
+        atomic(file, (Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(enc, Base64.NO_WRAP)).toByteArray())
+    }
+
+    /**
+     * tmp + fsync + rename: a process death mid-write must not leave a truncated key file, which
+     * [read] would swallow into `null` — the key would be gone for good with no explanation.
+     */
+    private fun atomic(file: File, bytes: ByteArray) {
+        val tmp = File(file.path + ".tmp")
+        FileOutputStream(tmp).use { out ->
+            out.write(bytes)
+            out.flush()
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(file)) {
+            tmp.delete()
+            error("could not replace ${file.name}")
+        }
     }
 
     private fun key(): SecretKey {

@@ -29,8 +29,9 @@ import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
 import kotlinx.serialization.json.JsonObject
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
@@ -42,11 +43,19 @@ class CommsTools @Inject constructor(
     private val launcher: ActivityLauncher,
 ) : ToolSet {
     private val cr get() = context.contentResolver
-    private val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+
+    /**
+     * One date stamp, in the device's time zone. The formatter is immutable and thread-safe: these
+     * tools are called concurrently (CapabilityHub dispatches calls on Dispatchers.Default), and a
+     * shared SimpleDateFormat corrupts under concurrency.
+     */
+    private fun stamp(ms: Long): String = STAMP.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
     private companion object {
         /** The MIME type calendar apps declare for their new-event page. */
         const val EVENT_TYPE = "vnd.android.cursor.dir/event"
+
+        val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
     }
 
     private fun str(id: Int, vararg a: Any) = context.getString(id, *a)
@@ -114,8 +123,8 @@ class CommsTools @Inject constructor(
                             Telephony.Sms.MESSAGE_TYPE_DRAFT -> "(draft) →"; Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_QUEUED -> "(sending) →"
                             Telephony.Sms.MESSAGE_TYPE_FAILED -> "(failed) →"; else -> "?"
                         }
-                        rows += "${fmt.format(Date(c.getLong(2)))} $dir ${c.getString(0)}: ${c.getString(1)}"
-                        items += Card.Item("$dir ${c.getString(0) ?: ""}".trim(), "${fmt.format(Date(c.getLong(2)))} · ${c.getString(1) ?: ""}", CardAction.Open("sms:${c.getString(0) ?: ""}"))
+                        rows += "${stamp(c.getLong(2))} $dir ${c.getString(0)}: ${c.getString(1)}"
+                        items += Card.Item("$dir ${c.getString(0) ?: ""}".trim(), "${stamp(c.getLong(2))} · ${c.getString(1) ?: ""}", CardAction.Open("sms:${c.getString(0) ?: ""}"))
                     }
                 }
                 return ToolResult.text(rows.joinToString("\n").ifEmpty { "No messages." },
@@ -132,10 +141,10 @@ class CommsTools @Inject constructor(
                     val limit = args.int("limit") ?: 20
                     while (c.moveToNext() && rows.size < limit) {
                         val type = when (c.getInt(3)) { CallLog.Calls.INCOMING_TYPE -> "in"; CallLog.Calls.OUTGOING_TYPE -> "out"; CallLog.Calls.MISSED_TYPE -> "missed"; else -> "other" }
-                        rows += "${fmt.format(Date(c.getLong(2)))} $type ${c.getString(0) ?: ""} ${c.getString(1)} ${c.getLong(4)}s"
+                        rows += "${stamp(c.getLong(2))} $type ${c.getString(0) ?: ""} ${c.getString(1)} ${c.getLong(4)}s"
                         val kind = str(when (c.getInt(3)) { CallLog.Calls.INCOMING_TYPE -> R.string.card_call_in; CallLog.Calls.OUTGOING_TYPE -> R.string.card_call_out
                             CallLog.Calls.MISSED_TYPE -> R.string.card_call_missed; else -> R.string.card_call_other })
-                        items += Card.Item(c.getString(0)?.takeIf { it.isNotBlank() } ?: c.getString(1) ?: "", "$kind · ${fmt.format(Date(c.getLong(2)))} · ${c.getLong(4)}s",
+                        items += Card.Item(c.getString(0)?.takeIf { it.isNotBlank() } ?: c.getString(1) ?: "", "$kind · ${stamp(c.getLong(2))} · ${c.getLong(4)}s",
                             CardAction.Open("tel:${c.getString(1) ?: ""}"))
                     }
                 }
@@ -158,8 +167,8 @@ class CommsTools @Inject constructor(
                 cr.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.EVENT_LOCATION),
                     null, null, CalendarContract.Instances.BEGIN)?.use { c ->
                     while (c.moveToNext() && rows.size < 100) {
-                        rows += "${fmt.format(Date(c.getLong(1)))}–${fmt.format(Date(c.getLong(2)))} ${c.getString(0)} ${c.getString(3) ?: ""}"
-                        items += Card.Item(c.getString(0) ?: "", listOfNotNull("${fmt.format(Date(c.getLong(1)))}–${fmt.format(Date(c.getLong(2))).substringAfter(' ')}",
+                        rows += "${stamp(c.getLong(1))}–${stamp(c.getLong(2))} ${c.getString(0)} ${c.getString(3) ?: ""}"
+                        items += Card.Item(c.getString(0) ?: "", listOfNotNull("${stamp(c.getLong(1))}–${stamp(c.getLong(2)).substringAfter(' ')}",
                             c.getString(3)?.takeIf { it.isNotBlank() }).joinToString(" · "), CardAction.Open("content://com.android.calendar/time/${c.getLong(1)}"))
                     }
                 }
@@ -209,7 +218,7 @@ class CommsTools @Inject constructor(
                 val card = Card.Event(title, at = if (allDay) null else start, time = if (allDay) str(R.string.card_all_day, args.str("start")?.trim() ?: "") else null,
                     location = args.str("location"), actions = listOf(CardAction.Open("content://com.android.calendar/events/${uri.lastPathSegment}"),
                         CardAction.Ask(str(R.string.card_ask_event, title))))
-                return ToolResult.text("Event \"$title\" created ${fmt.format(Date(start))}–${fmt.format(Date(end))} in calendar \"${cal.second}\" (${cal.third}). id=${uri.lastPathSegment}", card)
+                return ToolResult.text("Event \"$title\" created ${stamp(start)}–${stamp(end)} in calendar \"${cal.second}\" (${cal.third}). id=${uri.lastPathSegment}", card)
             }
         },
         object : Tool("calendar_new_event", ToolGroup.Comms, Risk.write, true,
@@ -256,7 +265,7 @@ class CommsTools @Inject constructor(
                 val r = launcher.open(call, args.str("screen"), "Opened the new-event page of", intent, launcher.handler(intent), create = true)
                 if (!r.ok) return r
                 val span = if (allDay) "all day ${fmtDay(begin)}" + (if (end - begin > 86_400_000L + 3_600_000L) "–${fmtDay(end - 86_400_000L)}" else "")
-                    else "${fmt.format(Date(begin))}–${fmt.format(Date(end))}"
+                    else "${stamp(begin)}–${stamp(end)}"
                 return r.appendText("Prefilled: \"$title\", $span" + (args.str("location")?.let { ", at $it" } ?: "") +
                     ". Not saved yet: screen_read, check the fields (some calendar apps ignore some of them), then tap the save button (保存/完成/✓).")
             }
