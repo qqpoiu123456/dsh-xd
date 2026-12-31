@@ -121,11 +121,18 @@ export function settleSafeMode(state, installed) {
   return changed
 }
 
-/** The curated DSH-Android plugin index (format 1, dsh's plugin market). */
-export const CURATED_INDEX = 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json'
+/** The curated plugin index of this build (format 1, dsh's plugin market): served from the same repository the app updates from. */
+export const CURATED_INDEX = 'https://cdn.jsdelivr.net/gh/qqpoiu123456/dsh-xd@main/plugins/index.json'
 export const DEFAULT_INDEXES = Object.freeze([CURATED_INDEX])
-/** Former addresses of the curated index (the repository was jackwener/DeepseekHarness-Android). */
-export const LEGACY_CURATED_INDEXES = Object.freeze(['https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json'])
+/**
+ * Former addresses of the curated index (this fork started from jackwener/DSH-Android, whose repository
+ * was earlier jackwener/DeepseekHarness-Android). They are never fetched: a stored list that still names
+ * one is rewritten to [CURATED_INDEX] by [migrateIndexes], so no run of this build depends on them.
+ */
+export const LEGACY_CURATED_INDEXES = Object.freeze([
+  'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json',
+  'https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json',
+])
 
 /**
  * A stored index list with former curated addresses replaced by the current one (order kept,

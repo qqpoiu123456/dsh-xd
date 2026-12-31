@@ -19,14 +19,23 @@ import java.net.URI
  */
 object MarketIndex {
     /**
-     * DSH-Android's curated index (§9.5), served from this repository through jsDelivr. The engine
-     * fetches it (and every GitHub-hosted index) from the first of its equivalent CDNs that answers
-     * (js/packages/plugin-extensions/fetch-sources.js); the app never fetches an index itself.
+     * This build's curated index (§9.5), served from the repository the app updates from through
+     * jsDelivr. The engine fetches it (and every GitHub-hosted index) from the first of its
+     * equivalent CDNs that answers (js/packages/plugin-extensions/fetch-sources.js); the app never
+     * fetches an index itself. The same constant lives in the engine: js/packages/plugin-extensions/
+     * boot.js `CURATED_INDEX`, which rebuilds of engine.zip pick up (js/build-engine.sh).
      */
-    const val CURATED_URL = "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json"
+    const val CURATED_URL = "https://cdn.jsdelivr.net/gh/qqpoiu123456/dsh-xd@main/plugins/index.json"
 
-    /** Former addresses of [CURATED_URL] (the repository was jackwener/DeepseekHarness-Android); the engine migrates stored lists. */
-    val LEGACY_CURATED_URLS = listOf("https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json")
+    /**
+     * Former addresses of [CURATED_URL] (this fork started from jackwener/DSH-Android, whose repository
+     * was earlier jackwener/DeepseekHarness-Android). Never fetched: [migrateIndexes] rewrites them to
+     * [CURATED_URL], and [isCurated] still recognises them so such a list is not shown as removable.
+     */
+    val LEGACY_CURATED_URLS = listOf(
+        "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json",
+        "https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json",
+    )
 
     fun isCurated(url: String): Boolean = url == CURATED_URL || url in LEGACY_CURATED_URLS
 

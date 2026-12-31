@@ -381,13 +381,16 @@ test('errors: manager results become UserErrors', () => {
 
 // ── index sources: mirrors, fallback, memory, migration ─────────────────────
 
-test('index URLs: the curated index moved to jackwener/DSH-Android; stored lists are migrated', () => {
-  assert.equal(CURATED_INDEX, 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json')
+test('index URLs: the curated index is served from this fork; stored lists are migrated to it', () => {
+  assert.equal(CURATED_INDEX, 'https://cdn.jsdelivr.net/gh/qqpoiu123456/dsh-xd@main/plugins/index.json')
   assert.deepEqual(DEFAULT_INDEXES, [CURATED_INDEX])
   const old = 'https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json'
+  const upstream = 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json'
   const other = 'https://example.com/index.json'
   assert.deepEqual(migrateIndexes([other, old]), { urls: [other, CURATED_INDEX], changed: true })
   assert.deepEqual(migrateIndexes([old, CURATED_INDEX]), { urls: [CURATED_INDEX], changed: true })
+  // The upstream repository's address is rewritten too: no run of this build reads it (LEGACY_CURATED_INDEXES).
+  assert.deepEqual(migrateIndexes([upstream, other]), { urls: [CURATED_INDEX, other], changed: true })
   assert.deepEqual(migrateIndexes([CURATED_INDEX, other]), { urls: [CURATED_INDEX, other], changed: false })
   assert.deepEqual(migrateIndexes(undefined), { urls: undefined, changed: false })
 })
