@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = "io.github.jackwener.dsh"
+PACKAGE = "com.xd.dsh"
 DEFAULT_REPO = "jackwener/DSH-Android"
 
 

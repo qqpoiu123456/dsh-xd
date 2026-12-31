@@ -192,7 +192,7 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
             <intent-filter>
-                <action android:name="io.github.jackwener.dsh.RUN_TASK" />
+                <action android:name="${applicationId}.RUN_TASK" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
