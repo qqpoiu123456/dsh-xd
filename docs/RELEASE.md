@@ -1,5 +1,7 @@
 # 发布流程
 
+> 本 fork（`qqpoiu123456/dsh-xd`，包名 `com.xd.dsh`）的发版说明；以下仓库地址与证书指纹均为本 fork 自己的值。原项目归属与授权见 `README.md` 与 `LICENSE`。
+
 DSH-Android 只通过 GitHub Releases 分发。App 内更新（`core/update/`）读取每个版本附带的 `update.json`，所以每次发布除了 APK，还要生成并上传这个文件，再把同一份内容提交到仓库的 `update/latest.json`。
 
 ## 步骤
@@ -21,7 +23,7 @@ DSH-Android 只通过 GitHub Releases 分发。App 内更新（`core/update/`）
    ```bash
    tools/make-update-manifest.py DSH-Android-vX.Y.Z-arm64.apk \
      --notes-zh notes-zh.md --notes-en notes-en.md \
-     --expect-signer 2b37a375ead19476e5d0d9e38920032ea9822e880dcc7540a14e5ab6ac1f4f69 \
+     --expect-signer 95a66d555cc76123dd973627ac338bf6c4b83c4a5f07065ffb41c0a5aae06a8c \
      -o update/latest.json
    ```
 
@@ -37,10 +39,10 @@ DSH-Android 只通过 GitHub Releases 分发。App 内更新（`core/update/`）
 7. **刷新 jsDelivr 缓存**（`@main` 的文件会被缓存几个小时）：
 
    ```bash
-   curl -s https://purge.jsdelivr.net/gh/jackwener/DSH-Android@main/update/latest.json
+   curl -s https://purge.jsdelivr.net/gh/qqpoiu123456/dsh-xd@main/update/latest.json
    ```
 
-8. **验证**：`curl -sL https://github.com/jackwener/DSH-Android/releases/latest/download/update.json` 能拿到新清单；在装着上一个版本的手机上，设置 → 关于 → 检查更新，应当提示新版本，下载、校验并安装成功。
+8. **验证**：`curl -sL https://github.com/qqpoiu123456/dsh-xd/releases/latest/download/update.json` 能拿到新清单；在装着上一个版本的手机上，设置 → 关于 → 检查更新，应当提示新版本，下载、校验并安装成功。
 
 ## 约定
 

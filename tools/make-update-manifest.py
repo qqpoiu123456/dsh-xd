@@ -28,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = "com.xd.dsh"
-DEFAULT_REPO = "jackwener/DSH-Android"
+DEFAULT_REPO = "qqpoiu123456/dsh-xd"
 
 
 def die(msg):
