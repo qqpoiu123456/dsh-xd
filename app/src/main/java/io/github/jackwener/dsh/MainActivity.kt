@@ -43,6 +43,8 @@ import io.github.jackwener.dsh.feature.account.SignInDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.data.ThemeMode
+import io.github.jackwener.dsh.core.data.WallpaperKind
+import io.github.jackwener.dsh.core.designsystem.DshBackdrop
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshTheme
 import io.github.jackwener.dsh.core.designsystem.ProvideFold
@@ -72,9 +74,22 @@ import javax.inject.Inject
 @HiltViewModel
 class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: SecretStore, account: AccountRepository) : ViewModel() {
     private val deepSeek = secrets.read() != null || account.signedIn
-    /** null = still loading (keeps the splash up). Second: a model credential exists — an API key, a
-     *  DeepSeek account login (cached from the engine), or an enabled third-party provider. */
-    val boot = settings.settings.map { it.theme to (deepSeek || it.providers.any { p -> p.enabled }) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /**
+     * null = still loading (keeps the splash up). [hasCredentials]: an API key, a DeepSeek account login
+     * (cached from the engine), or an enabled third-party provider. The look (theme + 聊天背景) comes
+     * along so the first frame is already the user's.
+     */
+    data class Boot(
+        val theme: ThemeMode,
+        val hasCredentials: Boolean,
+        val wallpaper: WallpaperKind,
+        val wallpaperPhoto: String,
+        val wallpaperDim: Float,
+    )
+
+    val boot = settings.settings.map {
+        Boot(it.theme, deepSeek || it.providers.any { p -> p.enabled }, it.wallpaper, it.wallpaperPhoto, it.wallpaperDim)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
 
 /**
@@ -119,10 +134,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MainViewModel = hiltViewModel()
             val boot by vm.boot.collectAsStateWithLifecycle()
-            val theme = boot?.first
+            val theme = boot?.theme
             // Until the theme is known and the first page chosen (home / onboarding).
             splash.setKeepOnScreenCondition { theme == null || !navReady }
-            DshTheme(theme ?: ThemeMode.System) {
+            DshTheme(theme ?: ThemeMode.System, boot?.wallpaper ?: WallpaperKind.None) {
                 val c = Dsh.colors
                 LaunchedEffect(c.isDark) { account.darkTheme = c.isDark }
                 // 用浏览器登录 (#49): the authorization page in a Custom Tab on top of this task.
@@ -138,14 +153,16 @@ class MainActivity : ComponentActivity() {
                 }
                 // Platform pages (sign-in, 充值, 用量): a destination of their own (PlatformPageSync).
                 val platformPage by account.page.collectAsStateWithLifecycle()
+                // 聊天背景 behind every page; the page surface is translucent while it is on (DshTheme).
+                DshBackdrop(boot?.wallpaper ?: WallpaperKind.None, boot?.wallpaperPhoto.orEmpty(), boot?.wallpaperDim ?: 0f) {
                 ProvideFold(this@MainActivity) { CompositionLocalProvider(LocalAccount provides account) {
                     Box(Modifier.fillMaxSize().background(c.bgBase)) {
-                        boot?.let { AppNav(it.second, platformPage) }
+                        boot?.let { AppNav(it.hasCredentials, platformPage) }
                         AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.
                         io.github.jackwener.dsh.feature.update.UpdateHost(updater)
                     }
-                } }
+                } } }
             }
         }
     }

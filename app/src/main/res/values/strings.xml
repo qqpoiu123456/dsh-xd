@@ -499,6 +499,11 @@
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
     <string name="theme_system">跟随系统</string>
+
+    <string name="set_wallpaper">聊天背景</string>
+    <string name="set_wallpaper_desc">用内置渐变，或从相册选一张图片；文字区会自动压暗保证可读</string>
+    <string name="set_wallpaper_dim">压暗</string>
+    <string name="set_wallpaper_failed">这张图片无法读取，请换一张</string>
     <string name="set_language">语言</string>
     <string name="set_language_desc">DSH 的界面语言，跟随系统或固定为某种语言</string>
     <string name="language_system">跟随系统</string>
@@ -1050,6 +1055,8 @@
     <string name="adb_repair">重新配对</string>
     <string name="adb_manual_port">手动填写端口</string>
     <string name="adb_port_label">端口</string>
+    <string name="adb_auto_enable">允许后台任务自动开启无线调试</string>
+    <string name="adb_auto_enable_desc">关闭时（推荐）：只有你点「连接」才会用 ADB，后台任务绝不改动系统的无线调试开关，也不会把断开状态改回来。</string>
     <string name="adb_connect_port_hint">「无线调试」页面上「IP 地址和端口」里冒号后面的数字（不是配对端口）</string>
     <string name="adb_pair_waiting">等待配对弹窗…打开后会自动填入端口</string>
     <string name="adb_pair_found">已找到配对服务（端口 %1$d）</string>

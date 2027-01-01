@@ -143,7 +143,8 @@ class SettingsCorruptionTest {
         assertFalse(file.exists())
 
         val fresh = withSettingsStore(file) { repo -> repo.current() }
-        assertEquals(PermissionPreset.Full, fresh.defaultPreset)
+        // A fresh install asks before acting (was Full): the first approval the user sees must be their own choice.
+        assertEquals(PermissionPreset.Ask, fresh.defaultPreset)
         assertEquals(ToolGroup.entries.toSet(), fresh.enabledGroups)
         assertTrue(fresh.disabledGroups.isEmpty())
         assertTrue(fresh.notificationBlocked.isEmpty())

@@ -1,5 +1,8 @@
 package io.github.jackwener.dsh.core.provider
 
+import io.github.jackwener.dsh.core.platform.BoundedIo
+import io.github.jackwener.dsh.core.platform.ReadLimits
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -282,9 +285,9 @@ fun probeToolCall(baseUrl: String, key: String?, model: String, forceTool: Boole
         c.outputStream.use { it.write(body.toByteArray()) }
         val code = c.responseCode
         if (code !in 200..299) {
-            val body = c.errorStream?.use { it.readBytes().decodeToString().take(64_000) }.orEmpty()
+            val body = c.errorStream?.use { BoundedIo.readTextTruncated(it, ReadLimits.ERROR_BODY) }.orEmpty()
             VerifyErrors.classify(code, body)
-        } else c.inputStream.bufferedReader().use { readProbeAnswer(it.lineSequence()) }
+        } else c.inputStream.bufferedReader().use { readProbeAnswer(it.lineSequence(), SseBudget()) }
     } finally { c.disconnect() }
 } catch (t: Throwable) {
     VerifyErrors.ofThrowable(t)
@@ -295,9 +298,12 @@ fun probeToolCall(baseUrl: String, key: String?, model: String, forceTool: Boole
  * and stops at the first tool call. An `error` frame is classified like a 400 answer. Reads both
  * Chat Completions chunks and Responses events (`function_call` items, `response.failed`).
  */
-fun readProbeAnswer(lines: Sequence<String>): VerifyFailure? {
+fun readProbeAnswer(lines: Sequence<String>, budget: SseBudget = SseBudget()): VerifyFailure? {
     val reply = StringBuilder()
     val plain = StringBuilder()
+    var bytes = 0L
+    var frames = 0
+    val startedAt = budget.now()
     val json = Json { ignoreUnknownKeys = true; isLenient = true }
     /** null = keep reading; else the verdict ([PASS] for a tool call). */
     fun frame(payload: String): VerifyFailure? {
@@ -325,6 +331,13 @@ fun readProbeAnswer(lines: Sequence<String>): VerifyFailure? {
         return null
     }
     for (raw in lines) {
+        // A stream that keeps answering without ever finishing is a hang, not an answer: the read
+        // timeout alone never fires because every frame resets it. Stop on any budget.
+        bytes += raw.length + 1L
+        frames++
+        if (SseBudget.exceeded(budget, bytes, frames, budget.now() - startedAt)) {
+            return VerifyFailure.Server(200, "the stream kept sending data without a usable answer (stopped after ${budget.maxFrames} lines / ${budget.maxMs} ms)")
+        }
         val line = raw.trim()
         if (line.startsWith("data:")) {
             val payload = line.removePrefix("data:").trim()
@@ -341,6 +354,23 @@ fun readProbeAnswer(lines: Sequence<String>): VerifyFailure? {
 }
 
 private val PASS = VerifyFailure.NoToolCall("\u0000pass")
+
+/**
+ * How much of a verification stream may be read. A server can hold the connection open forever by
+ * sending `data:` frames (each one resets the socket read timeout), so the probe needs its own
+ * limits; [now] is injectable for tests (nanoseconds).
+ */
+class SseBudget(
+    val maxBytes: Long = 1 shl 20,
+    val maxFrames: Int = 2000,
+    val maxMs: Long = 45_000,
+    val now: () -> Long = { System.nanoTime() },
+) {
+    companion object {
+        fun exceeded(b: SseBudget, bytes: Long, frames: Int, elapsedNanos: Long): Boolean =
+            bytes > b.maxBytes || frames > b.maxFrames || elapsedNanos > b.maxMs * 1_000_000
+    }
+}
 
 /** The status an error frame stands for: a numeric `error.code` / `http_code` in 400..599, else 400. */
 private fun errorStatus(o: JsonObject): Int {

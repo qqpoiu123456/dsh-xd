@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.preferencesOf
@@ -42,6 +43,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 enum class ThemeMode { System, Light, Dark }
+
+/**
+ * 聊天背景: a built-in gradient, or the user's own picture from the gallery ([Photo], a screen-sized
+ * copy kept in app storage whose file name is [Settings.wallpaperPhoto]). None keeps the plain surface.
+ */
+enum class WallpaperKind { None, Night, Mist, Sand, Photo }
 
 /** dsh "工作步骤展示": how much process detail completed turns keep open. */
 enum class WorkDetails { Compact, Standard, Detailed }
@@ -80,11 +87,21 @@ data class Settings(
     val dailyTokenLimit: Long = 0,
     val sessionTokenLimit: Long = 0,
     val theme: ThemeMode = ThemeMode.System,
+    /** 聊天背景 (设置 → 通用 → 外观 → 背景). */
+    val wallpaper: WallpaperKind = WallpaperKind.None,
+    /** How strongly the background is dimmed behind the conversation (0…0.8); keeps text readable. */
+    val wallpaperDim: Float = 0.35f,
+    /** The stored picture of a [WallpaperKind.Photo] background (a name under filesDir/theme), "" = none. */
+    val wallpaperPhoto: String = "",
     val workDetails: WorkDetails = WorkDetails.Standard,
     val busySend: BusySend = BusySend.Queue,
     /** On a wide window (#122): the session list stands beside the conversation, or is folded away. */
     val sidebarOpen: Boolean = true,
-    val defaultPreset: PermissionPreset = PermissionPreset.Full,
+    /**
+     * 新会话默认权限. Ask ("每次询问") rather than Full: a fresh install should not hand the agent the whole
+     * phone before the user has seen a single approval. An existing install keeps whatever it stored.
+     */
+    val defaultPreset: PermissionPreset = PermissionPreset.Ask,
     /** 允许其他 App 调用: whether the exported RUN_TASK entry accepts tasks from other apps. Off by default. */
     val allowExternalApps: Boolean = false,
     /** 唤起助手时直接语音输入: the assistant gesture opens the quick panel already listening. */
@@ -214,6 +231,9 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val dailyTokens = longPreferencesKey("daily_tokens")
         val sessionTokens = longPreferencesKey("session_tokens")
         val theme = stringPreferencesKey("theme")
+        val wallpaper = stringPreferencesKey("wallpaper")
+        val wallpaperDim = floatPreferencesKey("wallpaper_dim")
+        val wallpaperPhoto = stringPreferencesKey("wallpaper_photo")
         val workDetails = stringPreferencesKey("work_details")
         val busySend = stringPreferencesKey("busy_send")
         val sidebarOpen = booleanPreferencesKey("sidebar_open")
@@ -265,10 +285,15 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         dailyTokenLimit = this[K.dailyTokens] ?: 0,
         sessionTokenLimit = this[K.sessionTokens] ?: 0,
         theme = this[K.theme]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: ThemeMode.System,
+        wallpaper = this[K.wallpaper]?.let { v -> WallpaperKind.entries.firstOrNull { it.name == v } } ?: WallpaperKind.None,
+        wallpaperDim = (this[K.wallpaperDim] ?: 0.35f).coerceIn(0f, 0.8f),
+        wallpaperPhoto = this[K.wallpaperPhoto] ?: "",
         workDetails = this[K.workDetails]?.let { v -> WorkDetails.entries.firstOrNull { it.name == v } } ?: WorkDetails.Standard,
         busySend = this[K.busySend]?.let { v -> BusySend.entries.firstOrNull { it.name == v } } ?: BusySend.Queue,
         sidebarOpen = this[K.sidebarOpen] ?: true,
-        defaultPreset = PermissionPreset.of(this[K.preset]),
+        // A fresh install asks before acting; a *corrupted* id still fails closed to read-only
+        // (PermissionPreset.of maps unknown ids there). Absent is not corrupt.
+        defaultPreset = this[K.preset]?.let(PermissionPreset::of) ?: PermissionPreset.Ask,
         allowExternalApps = this[K.externalApps] ?: false,
         agentScreen = this[K.agentScreen] ?: true,
         reflectExperience = this[K.reflect] ?: true,
@@ -347,6 +372,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         it[K.dailyTokens] = daily; it[K.sessionTokens] = session
     }
     suspend fun setTheme(mode: ThemeMode) = store.edit { it[K.theme] = mode.name }
+    /** 聊天背景; a [WallpaperKind.Photo] keeps its [photo] name (an empty name falls back to None). */
+    suspend fun setWallpaper(kind: WallpaperKind, photo: String = "") = store.edit {
+        if (kind == WallpaperKind.Photo && photo.isBlank()) it[K.wallpaper] = WallpaperKind.None.name
+        else it[K.wallpaper] = kind.name
+        it[K.wallpaperPhoto] = photo
+    }
+    suspend fun setWallpaperDim(dim: Float) = store.edit { it[K.wallpaperDim] = dim.coerceIn(0f, 0.8f) }
     suspend fun setWorkDetails(v: WorkDetails) = store.edit { it[K.workDetails] = v.name }
     suspend fun setBusySend(v: BusySend) = store.edit { it[K.busySend] = v.name }
     suspend fun setSidebarOpen(on: Boolean) = store.edit { it[K.sidebarOpen] = on }

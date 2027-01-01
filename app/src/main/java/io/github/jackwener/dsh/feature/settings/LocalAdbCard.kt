@@ -119,6 +119,17 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
                 found = p.port, busy = p.busy,
                 error = p.error?.let { AdbPairingNotifier.failureText(context, it) },
             )
+            // 后台任务能不能替你打开系统级无线调试开关：默认不能 (LocalAdb.ensureConnected 只读这个值)。
+            if (s.pairedOn) {
+                val auto by adb.autoEnable.collectAsStateWithLifecycle()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.adb_auto_enable), style = DshType.xs13m, color = c.labelSecondary)
+                        Text(stringResource(R.string.adb_auto_enable_desc), style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                    io.github.jackwener.dsh.core.designsystem.DSwitch(auto, { adb.setBackgroundAutoEnable(it) })
+                }
+            }
             if (manual && p == null && (s is LocalAdbState.Unreachable || s == LocalAdbState.Off)) {
                 Text(stringResource(R.string.adb_connect_port_hint), style = DshType.xxs12, color = c.labelTertiary)
                 DInput(connectPort, { connectPort = it.filter(Char::isDigit).take(5) }, placeholder = stringResource(R.string.adb_port_label), keyboardType = KeyboardType.Number)

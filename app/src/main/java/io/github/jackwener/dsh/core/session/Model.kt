@@ -106,7 +106,8 @@ data class SessionLive(
     val steers: List<SteerMessage> = emptyList(),
     /** Queued messages handed back to the composer after the run ended without sending them (stop / failure). */
     val restoredDraft: String? = null,
-    val preset: PermissionPreset = PermissionPreset.Full,
+    /** Matches [io.github.jackwener.dsh.core.data.Settings.defaultPreset]: a new conversation asks before acting. */
+    val preset: PermissionPreset = PermissionPreset.Ask,
     /** SessionMode id from the session row (or picked for a new conversation); null = 默认. */
     val modeId: String? = null,
     /** The conversation's own model (#53) from the row (or picked for a new conversation); null = the settings default. */

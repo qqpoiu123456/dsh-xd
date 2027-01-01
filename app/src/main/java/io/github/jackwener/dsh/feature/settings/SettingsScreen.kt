@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +66,10 @@ import io.github.jackwener.dsh.core.data.BusySend
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.ThemeMode
 import io.github.jackwener.dsh.core.data.WorkDetails
+import io.github.jackwener.dsh.core.designsystem.Spinner
+import io.github.jackwener.dsh.core.designsystem.WallpaperSwatch
+import io.github.jackwener.dsh.core.designsystem.WallpaperStore
+import io.github.jackwener.dsh.core.data.WallpaperKind
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.findActivity
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
@@ -255,6 +261,7 @@ private fun GeneralSection(vm: SettingsViewModel, onAddProvider: (String) -> Uni
                 when (s.theme) { ThemeMode.Light -> 0; ThemeMode.Dark -> 1; ThemeMode.System -> 2 },
                 { vm.setTheme(listOf(ThemeMode.Light, ThemeMode.Dark, ThemeMode.System)[it]) })
         }
+        WallpaperRows(s, vm)
         // In-app language picker (#40): 跟随系统 + the languages in locales_config (AppLanguage).
         val languages = remember { AppLanguage.supported(context) }
         val language = remember(tick) { AppLanguage.current(context) }
@@ -295,6 +302,56 @@ private fun GeneralSection(vm: SettingsViewModel, onAddProvider: (String) -> Uni
         VoiceServiceRow(tick, s.providers, onAddProvider)
         SettingsRow(stringResource(R.string.allow_external_apps), stringResource(R.string.allow_external_apps_desc),
             trailing = { DSwitch(s.allowExternalApps, { vm.setAllowExternalApps(it) }) })
+    }
+}
+
+/**
+ * 聊天背景: 无 / 内置渐变 / 手机相册里的一张图, plus how strongly it is dimmed. The picture is copied into
+ * app storage ([WallpaperStore.import]) so it survives the gallery file being moved or deleted.
+ */
+@Composable
+private fun WallpaperRows(s: io.github.jackwener.dsh.core.data.Settings, vm: SettingsViewModel) {
+    val context = LocalContext.current
+    val c = Dsh.colors
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        importing = true
+        scope.launch {
+            val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WallpaperStore.import(context, uri) }
+            importing = false
+            if (name != null) vm.setWallpaper(WallpaperKind.Photo, name)
+            else Toast.makeText(context, R.string.set_wallpaper_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+    SettingsRow(stringResource(R.string.set_wallpaper), stringResource(R.string.set_wallpaper_desc), stacked = true) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            WallpaperSwatch(WallpaperKind.None, "", s.wallpaper == WallpaperKind.None) {
+                vm.setWallpaper(WallpaperKind.None, ""); WallpaperStore.clear(context)
+            }
+            listOf(WallpaperKind.Night, WallpaperKind.Mist, WallpaperKind.Sand).forEach { kind ->
+                WallpaperSwatch(kind, "", s.wallpaper == kind) { vm.setWallpaper(kind) }
+            }
+            // 相册: the swatch is the picker; it shows the chosen picture once there is one.
+            Box {
+                WallpaperSwatch(WallpaperKind.Photo, s.wallpaperPhoto, s.wallpaper == WallpaperKind.Photo) {
+                    runCatching { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .onFailure { Toast.makeText(context, R.string.set_wallpaper_failed, Toast.LENGTH_SHORT).show() }
+                }
+                if (importing) Box(Modifier.size(52.dp).clip(Radius.tile).background(c.bgBase.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Spinner() }
+            }
+        }
+        if (s.wallpaper != WallpaperKind.None) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                var dim by remember(s.wallpaperDim) { mutableStateOf(s.wallpaperDim) }
+                Text(stringResource(R.string.set_wallpaper_dim), style = DshType.xxs12, color = c.labelTertiary)
+                androidx.compose.material3.Slider(
+                    value = dim, onValueChange = { dim = it }, onValueChangeFinished = { vm.setWallpaperDim(dim) },
+                    valueRange = 0f..0.8f, modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 

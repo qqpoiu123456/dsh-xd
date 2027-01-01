@@ -75,7 +75,7 @@ sealed interface LocalAdbState {
         Connecting -> "DSH's own ADB channel is connecting"
         is Ready -> "DSH's own ADB channel is ready"
         is Unreachable -> when (issue) {
-            Issue.WirelessDebuggingOff -> "wireless debugging is off (DSH's ADB channel cannot connect)"
+            Issue.WirelessDebuggingOff -> "wireless debugging is off; turn it on in 开发者选项, or allow DSH to turn it on in 设置 → 手机权限"
             Issue.PairingRemoved -> "the phone no longer trusts DSH's ADB key (pair again)"
             Issue.Failed -> "DSH's ADB channel failed" + (detail?.let { ": $it" } ?: "")
         }
@@ -120,17 +120,21 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
     val state: StateFlow<LocalAdbState> = _state.asStateFlow()
     private val _pairing = MutableStateFlow<AdbPairingFlow?>(null)
     val pairing: StateFlow<AdbPairingFlow?> = _pairing.asStateFlow()
+    /** 允许后台任务自动开启无线调试 (设置 → 手机权限): off by default, so tools never flip a system switch themselves. */
+    private val _autoEnable = MutableStateFlow(prefs.getBoolean(KEY_AUTO_ENABLE, false))
+    val autoEnable: StateFlow<Boolean> = _autoEnable.asStateFlow()
 
     val supported: Boolean get() = Build.VERSION.SDK_INT >= 30
     private val paired get() = prefs.getBoolean(KEY_PAIRED, false)
-    private val enabled get() = prefs.getBoolean(KEY_ENABLED, true)
+    /** The user's switch: paired *and* on. Tools never write it; only 连接/配对 (userInitiated) and 断开 do. */
+    private val enabled get() = prefs.getBoolean(KEY_ENABLED, false)
 
     init {
         // Back from Settings (wireless debugging turned on?): try again without a tap.
         scope.launch(Dispatchers.Main) {
             ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
-                    if (_state.value is LocalAdbState.Unreachable) scope.launch { connect(userInitiated = true, autoEnable = false) }
+                    if (_state.value is LocalAdbState.Unreachable) scope.launch { connect(userInitiated = false, autoEnable = false) }
                 }
             })
         }
@@ -139,7 +143,7 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
     private fun initialState(): LocalAdbState = when {
         Build.VERSION.SDK_INT < 30 -> LocalAdbState.Unsupported
         !prefs.getBoolean(KEY_PAIRED, false) -> LocalAdbState.NotPaired
-        !prefs.getBoolean(KEY_ENABLED, true) -> LocalAdbState.Off
+        !enabled -> LocalAdbState.Off
         else -> LocalAdbState.Ready(connected = false, uid = prefs.getInt(KEY_UID, -1).takeIf { it >= 0 })
     }
 
@@ -152,17 +156,23 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
     /**
      * True when a command can run now, connecting if needed. A failed attempt is not repeated for
      * [RETRY_AFTER_MS] (tools fall back instead of each waiting for a timeout); [force] skips that.
+     *
+     * This is the *background* path: it never writes [KEY_ENABLED] and never turns the system's
+     * wireless-debugging switch on unless the user allowed that in 设置 → 手机权限 ([autoEnable]);
+     * a tool therefore cannot revive a channel the user disconnected.
      */
     suspend fun ensureConnected(force: Boolean = false): Boolean {
         if (!supported || !paired || !enabled) return false
         if (conn?.isOpen == true) return true
         if (!force && _state.value is LocalAdbState.Unreachable && System.currentTimeMillis() - lastFailureAt < RETRY_AFTER_MS) return false
-        return connect(userInitiated = force, autoEnable = true) != null
+        return connect(userInitiated = false, autoEnable = AdbWifiPolicy.backgroundMayEnable(_autoEnable.value)) != null
     }
 
     /** Runs [command] as the shell user; throws [IOException] when the channel is not usable. */
     suspend fun exec(command: String, timeoutMs: Long): ShellResult {
         repeat(2) { attempt ->
+            // Nothing is retried against the user's will: 断开 clears KEY_ENABLED, and this check then
+            // fails on the second attempt instead of reconnecting (and re-opening wireless debugging).
             if (!ensureConnected(force = attempt > 0)) throw IOException(_state.value.reason)
             val c = conn ?: return@repeat
             inFlight.incrementAndGet()
@@ -170,7 +180,8 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
             try {
                 return kotlinx.coroutines.runInterruptible(Dispatchers.IO) { c.exec(command, timeoutMs) }
             } catch (_: AdbClosedException) {
-                // Closed (idle timeout, adbd restart) before the command went out: once more on a new connection.
+                // Closed (idle timeout, adbd restart, or the user's 断开) before the command went out: once
+                // more, but only if the channel is still switched on (checked at the top of the next pass).
             } finally {
                 if (inFlight.decrementAndGet() == 0) touch()
             }
@@ -179,8 +190,9 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
     }
 
     /**
-     * Closes an idle connection after [IDLE_MS], and wireless debugging with it when DSH turned it on;
-     * the next command reconnects (a few seconds when it has to turn wireless debugging on again).
+     * Closes an idle connection after [IDLE_MS]; the next command reconnects (a few seconds when it has
+     * to turn wireless debugging on again). The system switch is only restored when DSH may turn it on
+     * again on demand: otherwise the user's own shell channel would break until they tap 连接.
      */
     private fun touch() {
         if (inFlight.get() > 0) return
@@ -191,7 +203,7 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
                 conn?.let { it.onClosed = null; it.close() }
                 conn = null
                 _state.update { if (it is LocalAdbState.Ready) it.copy(connected = false) else it }
-                restoreWirelessDebugging()
+                if (AdbWifiPolicy.restoreAtIdle(prefs.getBoolean(KEY_WE_ENABLED_WIFI, false))) restoreWirelessDebugging()
             }
         }
         idleJob.getAndSet(next)?.cancel()
@@ -207,6 +219,7 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
             _state.value = LocalAdbState.Unreachable(LocalAdbState.Issue.Failed, "invalid port $manualPort")
             return null
         }
+        // Only the user's own 连接/配对 turns the channel on; background tools never do.
         if (userInitiated) prefs.edit().putBoolean(KEY_ENABLED, true).apply()
         if (!enabled) return null
         _state.value = LocalAdbState.Connecting
@@ -222,7 +235,7 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         conn = c
         c.onClosed = { err -> onLost(c, err) }
         if (!c.isOpen) {
-            onLost(c, null)
+            onLostLocked(c, null)
             return null
         }
         val uid = withContext(Dispatchers.IO) {
@@ -236,14 +249,29 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         return c
     }
 
+    /** The connection's close callback (any thread, [connectLock] not held): serialized with [connect]. */
     private fun onLost(c: AdbConnection, err: Throwable?) {
+        scope.launch { connectLock.withLock { onLostLocked(c, err) } }
+    }
+
+    /**
+     * Under [connectLock] only the *current* connection may clear it: a late callback from a replaced
+     * one must not drop the newer connection that [connect] just stored.
+     */
+    private fun onLostLocked(c: AdbConnection, err: Throwable?) {
         if (conn !== c) return
         conn = null
         Log.i(TAG, "connection lost: $err")
         // Turned off by the user or the system (Wi-Fi changed): if it comes back on, it is not ours to turn off.
         if (!wirelessDebuggingOn()) prefs.edit().remove(KEY_WE_ENABLED_WIFI).apply()
-        // Wireless debugging turned off, Wi-Fi changed, …: probe without flipping wireless debugging back on.
-        scope.launch { delay(1_000); connect(autoEnable = false) }
+        // 断开 must stay off: no reconnect, no retry, no wireless-debugging switch.
+        if (!enabled) {
+            _state.value = if (paired) LocalAdbState.Off else LocalAdbState.NotPaired
+            return
+        }
+        // Wireless debugging turned off, Wi-Fi changed, …: probe once more shortly, without flipping the
+        // system switch unless the user allowed that.
+        scope.launch { delay(1_000); if (AdbWifiPolicy.mayReconnect(enabled)) connect(userInitiated = false, autoEnable = _autoEnable.value) }
     }
 
     /** 断开: closes the connection and stays off until the user connects again. */
@@ -303,6 +331,12 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         if (!prefs.getBoolean(KEY_WE_ENABLED_WIFI, false)) return
         prefs.edit().remove(KEY_WE_ENABLED_WIFI).apply()
         if (canWriteSecureSettings() && wirelessDebuggingOn()) runCatching { Settings.Global.putInt(context.contentResolver, ADB_WIFI_ENABLED, 0) }
+    }
+
+    /** 允许后台任务自动开启无线调试 (设置 → 手机权限 → 直接 ADB 授权). Off by default. */
+    fun setBackgroundAutoEnable(on: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_ENABLE, on).apply()
+        _autoEnable.value = on
     }
 
     /** One-time `pm grant` of WRITE_SECURE_SETTINGS (a development permission the shell user may grant). */
@@ -412,6 +446,7 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         private const val KEY_PORT = "port"
         private const val KEY_UID = "uid"
         private const val KEY_WE_ENABLED_WIFI = "we_enabled_wifi"
+        private const val KEY_AUTO_ENABLE = "auto_enable"
         private const val WRITE_SECURE_SETTINGS = "android.permission.WRITE_SECURE_SETTINGS"
         private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
         private const val RETRY_AFTER_MS = 20_000L
@@ -420,4 +455,20 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         private const val MDNS_WAIT_AFTER_ENABLE_MS = 8_000L
         private const val PAIRING_WINDOW_MS = 10 * 60_000L
     }
+}
+
+/**
+ * Who may touch the phone's wireless-debugging switch. The system toggle is a phone-wide setting that
+ * exposes adbd on the LAN, so it is never flipped on behalf of a background tool, and a channel the
+ * user disconnected is never revived by a retry.
+ */
+object AdbWifiPolicy {
+    /** A tool-driven (background) connect may turn the switch on only when the user allowed it in settings. */
+    fun backgroundMayEnable(settingOn: Boolean): Boolean = settingOn
+
+    /** An idle close restores the switch only when DSH is the one that turned it on (never the user's own). */
+    fun restoreAtIdle(dshTurnedItOn: Boolean): Boolean = dshTurnedItOn
+
+    /** Lost connections are probed again only while the channel is still switched on for the user. */
+    fun mayReconnect(userEnabled: Boolean): Boolean = userEnabled
 }

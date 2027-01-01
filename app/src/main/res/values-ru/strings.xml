@@ -496,6 +496,11 @@
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
     <string name="theme_system">Как в системе</string>
+
+    <string name="set_wallpaper">Фон чата</string>
+    <string name="set_wallpaper_desc">Встроенный градиент или своё фото из галереи; текст затемняется для читаемости</string>
+    <string name="set_wallpaper_dim">Затемнение</string>
+    <string name="set_wallpaper_failed">Не удалось прочитать это изображение — выберите другое</string>
     <string name="set_language">Язык</string>
     <string name="set_language_desc">Язык интерфейса DSH: как в системе или выбранный вручную</string>
     <string name="language_system">Как в системе</string>
@@ -1035,6 +1040,8 @@
     <string name="adb_repair">Сопрячь заново</string>
     <string name="adb_manual_port">Ввести порт</string>
     <string name="adb_port_label">Порт</string>
+    <string name="adb_auto_enable">Разрешать фоновым задачам включать отладку по Wi-Fi</string>
+    <string name="adb_auto_enable_desc">Если выключено (рекомендуется), ADB используется только после нажатия «Подключить»; фоновые задачи не трогают системный переключатель.</string>
     <string name="adb_connect_port_hint">Число после двоеточия в «IP-адрес и порт» на странице «Отладка по Wi‑Fi» (не порт сопряжения)</string>
     <string name="adb_pair_waiting">Ожидание окна сопряжения… порт подставится, когда оно откроется</string>
     <string name="adb_pair_found">Служба сопряжения найдена (порт %1$d)</string>

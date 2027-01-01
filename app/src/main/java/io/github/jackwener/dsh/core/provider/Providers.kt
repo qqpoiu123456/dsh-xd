@@ -1,5 +1,8 @@
 package io.github.jackwener.dsh.core.provider
 
+import io.github.jackwener.dsh.core.platform.BoundedIo
+import io.github.jackwener.dsh.core.platform.ReadLimits
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -500,8 +503,12 @@ fun fetchModels(baseUrl: String, key: String?, headers: Map<String, String> = em
             if (url.host.endsWith("anthropic.com")) { c.setRequestProperty("x-api-key", key); c.setRequestProperty("anthropic-version", "2023-06-01") }
         }
         val code = c.responseCode
-        val body = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString().take(4_000_000) }.orEmpty()
-        if (code !in 200..299) throw HttpStatusException(code, body.take(64_000))
+        // Bounded reads: a fault or a hostile gateway must not be able to allocate the body's full size.
+        val body = (if (code in 200..299) c.inputStream else c.errorStream)?.use { stream ->
+            if (code in 200..299) BoundedIo.readText(stream, ReadLimits.MODELS_BODY)
+            else BoundedIo.readTextTruncated(stream, ReadLimits.ERROR_BODY)
+        }.orEmpty()
+        if (code !in 200..299) throw HttpStatusException(code, body)
         parseModels(body)
     } finally { c.disconnect() }
 }

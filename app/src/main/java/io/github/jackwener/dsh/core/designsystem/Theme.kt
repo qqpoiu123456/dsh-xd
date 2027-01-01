@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.core.data.ThemeMode
+import io.github.jackwener.dsh.core.data.WallpaperKind
 
 private fun style(size: Int, line: Int, weight: Int = 400, family: FontFamily = FontFamily.Default) =
     TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(weight), fontFamily = family)
@@ -85,10 +86,20 @@ val Hairline = 0.5.dp
 /** True when the user turned animations off (dsh disables shimmer/whale/spinners under reduced motion). */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
+/**
+ * With 聊天背景 on, the page surface turns translucent so the picture (drawn behind everything by
+ * [DshBackdrop]) shows through; cards, sheets and menus keep their own fill, so content stays legible.
+ */
+private fun DshColors.withWallpaper(): DshColors = copy(
+    bgBase = bgBase.copy(alpha = 0.84f),
+    sidebar = sidebar.copy(alpha = 0.90f),
+)
+
 @Composable
-fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
+fun DshTheme(mode: ThemeMode = ThemeMode.System, wallpaper: WallpaperKind = WallpaperKind.None, content: @Composable () -> Unit) {
     val dark = when (mode) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Dark -> true; ThemeMode.Light -> false }
-    val colors = if (dark) DarkDsh else LightDsh
+    val base = if (dark) DarkDsh else LightDsh
+    val colors = if (wallpaper == WallpaperKind.None) base else base.withWallpaper()
     val context = LocalContext.current
     val reduced = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     // System-bar icons follow the in-app theme, not the system night mode (enableEdgeToEdge's default).

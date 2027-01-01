@@ -278,11 +278,16 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     }
                     ext == "pdf" -> {
                         val (a, b) = pageRange(args.str("pages"))
-                        val doc = DocText.pdf(context, src.file(), a, b)
+                        // A PDF that cannot be opened (encrypted, damaged, or a part too large to inflate) is
+                        // reported as text instead of failing the tool call.
+                        val doc = runCatching { DocText.pdf(context, src.file(), a, b) }
+                            .getOrElse { e -> return ToolResult.text("Cannot read this PDF: ${e.message ?: "unknown error"}") }
                         ToolResult.text("[${doc.note}]\n" + window(doc.text, off, lim))
                     }
                     ext in setOf("docx", "xlsx", "pptx") -> {
-                        val doc = runCatching { DocText.office(src.file()) }.getOrNull() ?: return ToolResult.text("Cannot read this ${ext.uppercase()} file (damaged or not Office Open XML).")
+                        val doc = runCatching { DocText.office(src.file()) }.getOrElse { e ->
+                            return ToolResult.text("Cannot read this ${ext.uppercase()} file: ${e.message ?: "damaged, or not Office Open XML"}.")
+                        } ?: return ToolResult.text("Cannot read this ${ext.uppercase()} file (not Office Open XML).")
                         ToolResult.text("[${doc.note}]\n" + window(doc.text, off, lim))
                     }
                     looksBinary(src.open) -> ToolResult.text("Binary file (${mime.ifEmpty { ext }}), ${human(src.size)}. Cannot show content" +

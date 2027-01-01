@@ -19,7 +19,10 @@ enum class ToolGroup(val id: String) {
  */
 enum class PermissionPreset(val id: String) {
     ReadOnly("read-only"), Ask("workspace-write"), Full("danger-full-access");
-    companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: Full }
+    companion object {
+        /** Unknown or missing ids fail closed (read-only): a corrupted setting must not widen the agent's reach. */
+        fun of(id: String?) = entries.firstOrNull { it.id == id } ?: ReadOnly
+    }
 }
 
 const val AUTO_SESSION_PREFIX = "auto_"

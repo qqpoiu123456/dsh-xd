@@ -1,5 +1,8 @@
 package io.github.jackwener.dsh.core.provider
 
+import io.github.jackwener.dsh.core.platform.BoundedIo
+import io.github.jackwener.dsh.core.platform.ReadLimits
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -117,7 +120,11 @@ object SpeechToText {
             if (!key.isNullOrBlank()) c.setRequestProperty("authorization", "Bearer ${key.trim()}")
             c.outputStream.use { it.write(body) }
             val status = c.responseCode
-            val text = (if (status in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            // Bounded: the recognizer's answer is a short JSON object; a broken endpoint may send a stream that never ends.
+            val text = (if (status in 200..299) c.inputStream else c.errorStream)?.use { stream ->
+                if (status in 200..299) BoundedIo.readText(stream, ReadLimits.TRANSCRIPT_BODY)
+                else BoundedIo.readTextTruncated(stream, ReadLimits.ERROR_BODY)
+            }.orEmpty()
             if (status !in 200..299) throw TranscribeException(classify(status, text))
             return parseText(text)
         } catch (e: TranscribeException) {

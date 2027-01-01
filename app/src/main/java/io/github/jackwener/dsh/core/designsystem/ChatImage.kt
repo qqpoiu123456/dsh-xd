@@ -1,5 +1,8 @@
 package io.github.jackwener.dsh.core.designsystem
 
+import io.github.jackwener.dsh.core.platform.BoundedIo
+import io.github.jackwener.dsh.core.platform.ReadLimits
+
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -213,7 +216,11 @@ object ImageFiles {
                     loader.diskCache?.openSnapshot(source.url)?.use { snap -> loader.diskCache!!.fileSystem.read(snap.data) { readByteArray() } }
                         ?: (URL(source.url).openConnection() as HttpURLConnection).run {
                             connectTimeout = 15_000; readTimeout = 30_000
-                            try { inputStream.use { it.readBytes() } } finally { disconnect() }
+                            try {
+                                // A picture, not a stream of unknown size: refuse before allocating, and read bounded either way.
+                                if (contentLengthLong > ReadLimits.IMAGE_BYTES) throw java.io.IOException("image is ${contentLength} bytes, larger than ${ReadLimits.IMAGE_BYTES}")
+                                inputStream.use { BoundedIo.readBytes(it, ReadLimits.IMAGE_BYTES) }
+                            } finally { disconnect() }
                         }
                 }
                 is ImageSource.Elsewhere -> null

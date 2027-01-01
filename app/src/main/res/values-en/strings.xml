@@ -499,6 +499,11 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_system">System</string>
+
+    <string name="set_wallpaper">Chat background</string>
+    <string name="set_wallpaper_desc">A built-in gradient, or your own picture from the gallery; text areas are dimmed to stay readable</string>
+    <string name="set_wallpaper_dim">Dim</string>
+    <string name="set_wallpaper_failed">This picture cannot be read — try another one</string>
     <string name="set_language">Language</string>
     <string name="set_language_desc">DSH\'s interface language: follow the system or pick one</string>
     <string name="language_system">System</string>
@@ -1050,6 +1055,8 @@
     <string name="adb_repair">Pair again</string>
     <string name="adb_manual_port">Enter port</string>
     <string name="adb_port_label">Port</string>
+    <string name="adb_auto_enable">Let tools turn wireless debugging on</string>
+    <string name="adb_auto_enable_desc">When off (recommended) ADB is used only after you tap Connect; tools never flip the phone\'s wireless-debugging switch and never undo a disconnect you started.</string>
     <string name="adb_connect_port_hint">The number after the colon in “IP address &amp; Port” on the Wireless debugging page (not the pairing port)</string>
     <string name="adb_pair_waiting">Waiting for the pairing dialog… the port fills in once it is open</string>
     <string name="adb_pair_found">Pairing service found (port %1$d)</string>

@@ -179,6 +179,9 @@ class SettingsViewModel @Inject constructor(
     /** The DeepSeek models' prices (#91, the conversation's cost estimate). */
     fun setDeepSeekPrices(prices: Map<String, io.github.jackwener.dsh.core.provider.ModelPrice>) = viewModelScope.launch { repo.setDeepSeekPrices(prices) }
     fun setTheme(t: ThemeMode) = viewModelScope.launch { repo.setTheme(t) }
+    /** 聊天背景: a built-in gradient, or [photo] (a file name from [io.github.jackwener.dsh.core.designsystem.WallpaperStore.import]). */
+    fun setWallpaper(kind: io.github.jackwener.dsh.core.data.WallpaperKind, photo: String = "") = viewModelScope.launch { repo.setWallpaper(kind, photo) }
+    fun setWallpaperDim(v: Float) = viewModelScope.launch { repo.setWallpaperDim(v) }
     fun setWorkDetails(w: WorkDetails) = viewModelScope.launch { repo.setWorkDetails(w) }
     fun setBusySend(b: BusySend) = viewModelScope.launch { repo.setBusySend(b) }
     fun setDefaultPreset(p: PermissionPreset) = viewModelScope.launch { repo.setDefaultPreset(p) }

@@ -23,8 +23,11 @@ android {
         applicationId = "com.xd.dsh"
         minSdk = 29
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.3.12"
+        // AGENTS.md #12: versionCode/versionName change in the release commit, never in day-to-day ones.
+        // A release run can override them (-Pdsh.versionCode=31 -Pdsh.versionName=0.3.12-xd1) so the
+        // committed defaults stay untouched until the release commit itself.
+        versionCode = providers.gradleProperty("dsh.versionCode").orNull?.toIntOrNull() ?: 30
+        versionName = providers.gradleProperty("dsh.versionName").orNull ?: "0.3.12"
         ndk { abiFilters += "arm64-v8a" }
         // Bundled official Shizuku APK (in-app install/update); pinned in tools/fetch-shizuku.sh.
         buildConfigField("String", "SHIZUKU_VERSION", "\"${shizukuPin("VERSION")}\"")
@@ -47,6 +50,19 @@ android {
             enableV2Signing = true
             enableV3Signing = true
         }
+    }
+    // A release build must never ship signed with the public debug key: such an APK cannot replace the
+    // installed app (signature mismatch), and only update.json's --expect-signer would catch it later.
+    val releaseTask = gradle.startParameter.taskNames.any { t ->
+        t.contains("Release") && (t.substringAfterLast(':').startsWith("assemble") || t.substringAfterLast(':').startsWith("bundle"))
+    }
+    if (releaseTask && signingProp("storeFile") == null &&
+        !providers.gradleProperty("dsh.allowDebugSignedRelease").orElse("false").get().toBoolean()) {
+        throw GradleException(
+            "Release builds need the DSH signing key: pass -Pdsh.signing.storeFile/-Pdsh.signing.storePassword/" +
+                "-Pdsh.signing.keyAlias/-Pdsh.signing.keyPassword (see signing/build-release.sh). " +
+                "-Pdsh.allowDebugSignedRelease=true is only for throw-away test builds."
+        )
     }
     buildTypes {
         release {
