@@ -611,6 +611,7 @@ private fun AboutSection(vm: SettingsViewModel) {
         SettingsRow(stringResource(R.string.ext_safe_mode_start), stringResource(R.string.ext_safe_mode_start_desc),
             trailing = { DButton(stringResource(R.string.ext_safe_mode_start), { ext.startSafeMode(); vm.runDoctor() }, variant = BtnVariant.Outline, size = BtnSize.Sm) })
         EngineOptionRows(vm)
+        MemoryTierRow(vm, s)
         SettingsRow(stringResource(R.string.about_disclaimer_title), stringResource(R.string.about_disclaimer), divider = true)
         // Attribution for the bundled official Shizuku APK (Apache-2.0); tap shows the license shipped with it.
         val shizukuLicense = remember { runCatching { vm.context.assets.open("shizuku/LICENSE").bufferedReader().use { it.readText() } }.getOrNull() }
@@ -641,6 +642,7 @@ private fun AboutSection(vm: SettingsViewModel) {
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
     }
     report?.let { DiagnosticsSheet(it, vm::closeDiagnostics) }
+    StorageCard(vm)
     SettingsGroupTitle(stringResource(R.string.keep_alive))
     KeepAliveCard(vm)
     vm.engineLog?.let { log ->
@@ -682,6 +684,60 @@ private fun EngineOptionRows(vm: SettingsViewModel) {
     }
 }
 
+/** 引擎内存分档: auto (384/512/768 by phone RAM) or a manual tier; effective after the next idle engine restart. */
+@Composable
+private fun MemoryTierRow(vm: SettingsViewModel, s: io.github.jackwener.dsh.core.data.Settings) {
+    val context = LocalContext.current
+    val (totalMem, lowRam) = remember {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        val mi = android.app.ActivityManager.MemoryInfo()
+        runCatching { am?.getMemoryInfo(mi) }
+        (mi.totalMem) to (am?.isLowRamDevice == true)
+    }
+    val base = io.github.jackwener.dsh.core.engine.NodeMemoryPolicy.resolveMb(totalMem, lowRam, s.engineMemoryMb)
+    val effective = io.github.jackwener.dsh.core.engine.NodeMemoryPolicy.effectiveMb(s.engineExtraNodeOptions, base)
+    val running = vm.runningHeapMb()
+    val desc = stringResource(R.string.engine_memory_desc) + "\n" +
+        stringResource(R.string.engine_memory_after, effective) +
+        (running?.let { " · " + stringResource(R.string.engine_memory_running, it) }.orEmpty())
+    SettingsRow(stringResource(R.string.engine_memory_title), desc, stacked = true) {
+        val choices = listOf<Int?>(null, 384, 512, 768)
+        Segmented(
+            listOf(stringResource(R.string.engine_memory_auto), "384 MB", "512 MB", "768 MB"),
+            choices.indexOf(s.engineMemoryMb).coerceAtLeast(0),
+            { vm.setEngineMemoryMb(choices[it]) },
+        )
+    }
+}
+
+/** 存储占用明细 + 一键清理过期缓存: 截图 LRU / 孤儿引擎目录 / 历史日志 / 编译缓存与超 24h 暂存. */
+@Composable
+private fun StorageCard(vm: SettingsViewModel) {
+    val st by vm.storage.collectAsStateWithLifecycle()
+    val tick = resumeTick()
+    LaunchedEffect(tick) { vm.refreshStorage() }
+    SettingsGroupTitle(stringResource(R.string.storage_title))
+    SettingsCard {
+        val snap = st.snapshot
+        fun sizeOrDash(v: Long?) = if (v == null) "…" else vm.formatBytes(v)
+        SettingsRow(stringResource(R.string.storage_shots), stringResource(R.string.storage_shots_desc), divider = false,
+            trailing = { Text(sizeOrDash(snap?.shots), style = DshType.xs13, color = Dsh.colors.labelTertiary) })
+        SettingsRow(stringResource(R.string.storage_engine), stringResource(R.string.storage_engine_desc),
+            trailing = { Text(sizeOrDash(snap?.engine), style = DshType.xs13, color = Dsh.colors.labelTertiary) })
+        SettingsRow(stringResource(R.string.storage_logs), stringResource(R.string.storage_logs_desc),
+            trailing = { Text(sizeOrDash(snap?.logs), style = DshType.xs13, color = Dsh.colors.labelTertiary) })
+        SettingsRow(stringResource(R.string.storage_cache), stringResource(R.string.storage_cache_desc),
+            trailing = { Text(sizeOrDash(snap?.cache), style = DshType.xs13, color = Dsh.colors.labelTertiary) })
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.CenterEnd) {
+            if (st.cleaning) Spinner()
+            else {
+                val label = st.lastFreed?.let { stringResource(R.string.storage_cleaned, vm.formatBytes(it)) } ?: stringResource(R.string.storage_clean)
+                DButton(label, vm::cleanStorage, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            }
+        }
+    }
+}
+
 /** 引擎常驻, then vendor keep-alive: detected ROM, recents-lock tip and one button per setting worth changing. */
 @Composable
 private fun KeepAliveCard(vm: SettingsViewModel) {
@@ -692,8 +748,17 @@ private fun KeepAliveCard(vm: SettingsViewModel) {
     val rom = KeepAliveLauncher.rom
     val s by vm.settings.collectAsStateWithLifecycle()
     SettingsCard {
-        SettingsRow(stringResource(R.string.engine_keep_alive), stringResource(R.string.engine_keep_alive_desc), divider = false,
-            trailing = { DSwitch(s.engineKeepAlive, vm::setEngineKeepAlive) })
+        SettingsRow(stringResource(R.string.engine_keep_alive), stringResource(when (s.engineKeepAliveMode) {
+            io.github.jackwener.dsh.core.data.KeepAliveMode.Off -> R.string.keep_alive_desc_off
+            io.github.jackwener.dsh.core.data.KeepAliveMode.Smart -> R.string.keep_alive_desc_smart
+            io.github.jackwener.dsh.core.data.KeepAliveMode.Always -> R.string.engine_keep_alive_desc
+        }), stacked = true) {
+            Segmented(
+                listOf(stringResource(R.string.keep_alive_off), stringResource(R.string.keep_alive_smart), stringResource(R.string.keep_alive_always)),
+                s.engineKeepAliveMode.ordinal,
+                { vm.setEngineKeepAliveMode(io.github.jackwener.dsh.core.data.KeepAliveMode.entries[it]) },
+            )
+        }
         SettingsRow(stringResource(R.string.keep_alive_device, rom.label(zh)),
             stringResource(R.string.keep_alive_desc) + "\n" + RomKeepAlive.recentsHint(rom.vendor).text(zh))
         RomKeepAlive.kinds(rom.vendor).forEach { kind ->

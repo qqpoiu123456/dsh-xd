@@ -42,6 +42,10 @@
 - `v0.3.11` 出现真机 `settings.preferences_pb` 损坏（`InvalidWireTypeException`）导致启动必闪退，根因是 `SettingsRepository` 与兄弟存储 `RemoteHostStore` 均未配置 `corruptionHandler`；若仅恢复为空白偏好，会静默恢复 `PermissionPreset.Full`、全部工具组及清空 `notificationBlocked` 导致 `TriggerHub` 通配通知规则暴露已屏蔽应用内容，遂在 `SettingsRepository.kt`、`RemoteHostStore.kt`、`TriggerHub.kt` 同次收敛并由 `SettingsCorruptionTest` 源码守卫锁定。
 - Seen 1× (2026-12-31).
 
+**DataStore `Preferences` 键的值类型不可原地改写（boolean 键改 string 键会触发类型转换异常并误走损坏恢复）；开关升级为多档枚举必须新设独立键并在读取时迁移旧值。另外，手动硬停（`stop()`）与保活拉起必须分开判定：仅 Always 模式在硬停后自动拉起，Smart/Off 必须保持停止直到下一次真实请求。**
+- 本轮三档常驻改造中，保留旧 `booleanPreferencesKey("engine_keep_alive")` 不动，新枚举写 `engine_keep_alive_mode` 并在写入时删旧键，读取时把旧 `true` 映射为 `Always`（保住老用户的机器人常驻）；同时发现 `EngineManager.stop()` 末尾无条件 `keepAlive()` 会让 Smart 模式下用户手动硬停被立刻拉回，改为 `shouldRestartAfterManualStop`。
+- Seen 1× (2027-01-01).
+
 ## 打包、发布与多会话集成
 
 **构建正式发布 APK 与 `update/latest.json` 时，`-Pdsh.engineOut` 必指向纯净输出目录，严禁夹带 `engine-build` 等构建中间产物，且必经 `make-update-manifest.py --expect-signer` 校验。**

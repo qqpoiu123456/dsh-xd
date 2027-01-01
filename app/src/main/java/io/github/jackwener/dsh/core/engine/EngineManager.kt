@@ -145,6 +145,11 @@ class EngineManager @Inject constructor(
     @Volatile private var startedProxy: EngineProxy.Proxy? = null
     /** 兼容模式 / 引擎启动参数 the running engine started with (#66). */
     @Volatile private var startedNodeOptions: String = ""
+    /** Base heap MB the running engine was started with; null until a start completes or once torn down. */
+    @Volatile private var startedHeapMb: Int = 0
+    private val activityPrefs by lazy { context.getSharedPreferences("engine_keep_alive_state", android.content.Context.MODE_PRIVATE) }
+    /** Last user conversation / task activity (epoch ms), persisted so Smart survives a :main restart. */
+    @Volatile private var lastActiveAt: Long = -1L
     /** Whether an SDK session was opened in this generation (then a route change needs a restart). */
     @Volatile private var sessionsOpened = false
     private var death: CompletableDeferred<Unit>? = null
@@ -250,8 +255,8 @@ class EngineManager @Inject constructor(
                 Locale.getDefault().toLanguageTag() != startedLocale -> { Log.i(TAG, "language changed: restarting engine"); shutdownLocked(); null }
                 // The system / Wi-Fi / VPN proxy changed (#75): the engine routes by the one it started with.
                 EngineRuntimeEnv.systemProxy(context) != startedProxy -> { Log.i(TAG, "proxy changed: restarting engine"); shutdownLocked(); null }
-                // 兼容模式 / 引擎启动参数 changed (#66): Node reads its options at start.
-                st.engineExtraNodeOptions != startedNodeOptions -> { Log.i(TAG, "node options changed: restarting engine"); shutdownLocked(); null }
+                // 兼容模式 / 引擎启动参数 / 内存档位 changed: Node reads --max-old-space-size at start.
+                st.engineExtraNodeOptions != startedNodeOptions || heapMb(st) != startedHeapMb -> { Log.i(TAG, "node options / memory tier changed: restarting engine"); shutdownLocked(); null }
                 // Providers / keys / web search changed: only a new process reads them.
                 profileFingerprint(st, hasKey) != activeFingerprint -> { Log.i(TAG, "model providers changed: restarting engine"); shutdownLocked(); null }
                 want == activeRoute -> peer
@@ -345,7 +350,7 @@ class EngineManager @Inject constructor(
             settings.current()
         } else initialSettings
         try {
-            var service = bind(gen, st.engineKeepAlive)
+            var service = bind(gen, EngineKeepAlive.sticky(st.engineKeepAliveMode))
             if (runCatching { service.isRunning() }.getOrDefault(false)) {
                 // A previous :main died while :engine survived; Node runs once per process, so replace it.
                 Log.w(TAG, "engine process already ran Node; replacing it")
@@ -354,12 +359,12 @@ class EngineManager @Inject constructor(
                 connection = null
                 killEngineProcess()
                 withTimeoutOrNull(5_000) { dying?.await() }
-                service = bind(gen, st.engineKeepAlive)
+                service = bind(gen, EngineKeepAlive.sticky(st.engineKeepAliveMode))
             }
             val tBound = System.currentTimeMillis()
             val fingerprint = profileFingerprint(st, hasKey)
             withContext(Dispatchers.IO) { writeProfilePatch(profilePatch(st, hasKey)) }
-            val handles = withContext(Dispatchers.IO) { service.start(environment(secrets.read(), providerKeys(st), st.engineExtraNodeOptions)) }
+            val handles = withContext(Dispatchers.IO) { service.start(environment(secrets.read(), providerKeys(st), st.engineExtraNodeOptions, heapMb(st))) }
             val sdkIn = ParcelFileDescriptor.AutoCloseOutputStream(handles.pfd("sdk_in"))
             val sdkOut = ParcelFileDescriptor.AutoCloseInputStream(handles.pfd("sdk_out"))
             val bridgeFd = handles.pfd("bridge")
@@ -448,10 +453,23 @@ class EngineManager @Inject constructor(
     override fun scheduleIdleShutdown() {
         idleJob?.cancel()
         idleJob = scope.launch {
-            delay(IDLE_MS)
-            if (holds.get() > 0) return@launch
-            if (!EngineKeepAlive.mayStopWhenIdle(settings.current().engineKeepAlive, sessions.get().hasRunning(null), account.get().busy)) return@launch
-            stop()
+            while (true) {
+                val mode = settings.current().engineKeepAliveMode
+                val now = System.currentTimeMillis()
+                val wait = EngineKeepAlive.nextIdleCheckMs(mode, now, lastActiveTime(), isCharging()) ?: return@launch
+                delay(wait)
+                val stopped = mutex.withLock {
+                    if (_state.value != EngineState.Ready) return@withLock true // nothing left for this timer to stop
+                    val now2 = System.currentTimeMillis()
+                    val may = EngineKeepAlive.mayStopWhenIdle(
+                        settings.current().engineKeepAliveMode, now2, lastActiveTime(), isCharging(),
+                        sessions.get().hasRunning(null), account.get().busy, holds.get(),
+                    )
+                    if (may) { Log.i(TAG, "idle policy: stopping the engine"); shutdownLocked() }
+                    may
+                }
+                if (stopped) return@launch
+            }
         }
     }
 
@@ -465,26 +483,68 @@ class EngineManager @Inject constructor(
         scope.launch {
             val s = _state.value
             if (s != EngineState.Stopped && s !is EngineState.Failed) return@launch
-            if (!settings.current().engineKeepAlive || restarts.open) {
+            val mode = settings.current().engineKeepAliveMode
+            if (!EngineKeepAlive.shouldStartAtAppStart(mode, System.currentTimeMillis(), lastActiveTime()) || restarts.open) {
                 // Under the lock: a start in progress must not lose its service.
                 if (restored) mutex.withLock { if (_state.value == EngineState.Stopped && connection == null) context.stopService(Intent(context, EngineService::class.java)) }
                 return@launch
             }
-            Log.i(TAG, "keep-alive: starting the engine")
-            runCatching { control() }.onFailure { Log.w(TAG, "keep-alive start failed", it) }
+            Log.i(TAG, "keep-alive ($mode): starting the engine")
+            runCatching { control() }
+                .onSuccess { if (mode != io.github.jackwener.dsh.core.data.KeepAliveMode.Always && _state.value == EngineState.Ready) scheduleIdleShutdown() }
+                .onFailure { Log.w(TAG, "keep-alive start failed", it) }
         }
     }
 
-    /** The 引擎常驻 switch: on starts the engine now; off lets it stop after the usual idle time. */
-    suspend fun setKeepAlive(on: Boolean) {
-        settings.setEngineKeepAlive(on)
-        if (on) { idleJob?.cancel(); keepAlive() } else if (_state.value == EngineState.Ready) scheduleIdleShutdown()
+    /** The 引擎常驻 setting: Always starts the engine now; Off / Smart schedule an idle check of the running one. */
+    suspend fun setKeepAliveMode(mode: io.github.jackwener.dsh.core.data.KeepAliveMode) {
+        settings.setEngineKeepAliveMode(mode)
+        idleJob?.cancel()
+        if (mode == io.github.jackwener.dsh.core.data.KeepAliveMode.Always) keepAlive()
+        else {
+            if (mode == io.github.jackwener.dsh.core.data.KeepAliveMode.Smart) cancelIdleShutdown() // 30 min window starts now
+            if (_state.value == EngineState.Ready) scheduleIdleShutdown()
+        }
     }
 
-    override fun cancelIdleShutdown() { idleJob?.cancel() }
+    /** Legacy boolean entry (扩展页的常驻建议 → Always). */
+    suspend fun setKeepAlive(on: Boolean) = setKeepAliveMode(
+        if (on) io.github.jackwener.dsh.core.data.KeepAliveMode.Always else io.github.jackwener.dsh.core.data.KeepAliveMode.Off,
+    )
+
+    /** A conversation / command / fork is using the engine: keep it in Smart mode and defer any idle stop. */
+    override fun cancelIdleShutdown() {
+        idleJob?.cancel()
+        val now = System.currentTimeMillis()
+        lastActiveAt = now
+        // Throttle disk writes: a prompt can call cancelIdleShutdown more than once per second while steering.
+        if (now - activityPrefs.getLong("last_active_at", 0L) >= 30_000L) activityPrefs.edit().putLong("last_active_at", now).apply()
+    }
+
+    private fun lastActiveTime(): Long {
+        if (lastActiveAt < 0L) lastActiveAt = activityPrefs.getLong("last_active_at", 0L)
+        return lastActiveAt
+    }
+
+    private fun isCharging(): Boolean = runCatching {
+        val i = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val status = i?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        status == android.os.BatteryManager.BATTERY_STATUS_CHARGING || status == android.os.BatteryManager.BATTERY_STATUS_FULL
+    }.getOrDefault(false)
+
+    /** Heap MB the user selected (or auto-resolved from this phone's RAM). */
+    private fun heapMb(st: io.github.jackwener.dsh.core.data.Settings): Int {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        val mi = android.app.ActivityManager.MemoryInfo()
+        runCatching { am?.getMemoryInfo(mi) }
+        return NodeMemoryPolicy.resolveMb(mi.totalMem, am?.isLowRamDevice == true, st.engineMemoryMb)
+    }
+
+    /** The base heap MB of the currently running engine (null when not Ready); UI shows it beside the chosen tier. */
+    fun activeHeapMb(): Int? = startedHeapMb.takeIf { it > 0 && _state.value == EngineState.Ready }
 
     /** Hard stop: the SDK has no cancel method, so stopping a turn means stopping the process. */
-    override suspend fun stop() { mutex.withLock { shutdownLocked() }; keepAlive() }
+    override suspend fun stop() { mutex.withLock { shutdownLocked() }; if (EngineKeepAlive.shouldRestartAfterManualStop(settings.current().engineKeepAliveMode)) keepAlive() }
 
     /** Asks Node to exit and waits for the `:engine` process to die so the next start gets a fresh one. */
     private suspend fun shutdownLocked() {
@@ -569,7 +629,7 @@ class EngineManager @Inject constructor(
         _state.value = EngineState.Stopped
     }
 
-    private suspend fun bind(gen: Int, keepAlive: Boolean): IEngineService {
+    private suspend fun bind(gen: Int, sticky: Boolean): IEngineService {
         val deferred = CompletableDeferred<IEngineService>()
         val died = CompletableDeferred<Unit>().also { death = it }
         val conn = object : ServiceConnection {
@@ -582,7 +642,7 @@ class EngineManager @Inject constructor(
         val intent = Intent(context, EngineService::class.java)
         try {
             // The extra picks the service's restart mode (EngineKeepAlive.startMode); bindService ignores it.
-            context.startForegroundService(Intent(intent).putExtra(EngineKeepAlive.EXTRA_KEEP_ALIVE, keepAlive))
+            context.startForegroundService(Intent(intent).putExtra(EngineKeepAlive.EXTRA_KEEP_ALIVE, sticky))
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException (API 31+) extends IllegalStateException; older
             // releases throw a plain IllegalStateException for background starts.
@@ -615,8 +675,9 @@ class EngineManager @Inject constructor(
         check(tmp.renameTo(f)) { "could not write ${f.path}" }
     }
 
-    private fun environment(apiKey: String?, providerKeys: Map<String, String>, extraNodeOptions: String) = Bundle().apply {
+    private fun environment(apiKey: String?, providerKeys: Map<String, String>, extraNodeOptions: String, heapMb: Int) = Bundle().apply {
         startedNodeOptions = extraNodeOptions
+        startedHeapMb = heapMb
         startedTz = TimeZone.getDefault().id
         startedLocale = Locale.getDefault().toLanguageTag()
         startedProxy = EngineRuntimeEnv.systemProxy(context)
@@ -637,7 +698,7 @@ class EngineManager @Inject constructor(
         // DSH_ANDROID_TZ lets the bundle's preload re-apply it where AT_SECURE makes Node drop TZ.
         putString("TZ", startedTz)
         putString("DSH_ANDROID_TZ", startedTz)
-        putString("NODE_OPTIONS", "--max-old-space-size=768")
+        putString("NODE_OPTIONS", "--max-old-space-size=$heapMb")
         // 兼容模式 / 引擎启动参数 (#66): merged by EngineRuntimeEnv into NODE_OPTIONS and argv.
         if (extraNodeOptions.isNotBlank()) putString(EngineRuntimeEnv.EXTRA_OPTIONS_ENV, extraNodeOptions)
         putString("DSH_TELEMETRY_DISABLED", "1")
@@ -656,7 +717,7 @@ class EngineManager @Inject constructor(
         val DEEPSEEK_ROUTES = setOf("deepseek-official", "deepseek-account")
 
         private const val TAG = "EngineManager"
-        const val IDLE_MS = 5 * 60_000L
+        const val IDLE_MS = EngineKeepAlive.IDLE_MS
         /** Native crashes within RestartPolicy.WINDOW_MS that turn 兼容模式 on (#66: they come in bursts of 2–3 at a start). */
         const val JIT_CRASHES = 2
     }

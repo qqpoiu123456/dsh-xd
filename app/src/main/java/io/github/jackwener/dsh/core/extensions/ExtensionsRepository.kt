@@ -115,11 +115,32 @@ class ExtensionsRepository @Inject constructor(
      */
     suspend fun stage(uri: Uri): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "ext-staging").apply { mkdirs() }
-        val name = displayName(uri)?.let(::safeFileName) ?: "upload-${System.currentTimeMillis()}"
+        // Sweep staging left behind by cancelled sheets / killed processes before adding another file.
+        io.github.jackwener.dsh.core.platform.StorageCleaner.cleanStaging(dir, System.currentTimeMillis())
+        val base = displayName(uri)?.let(::safeFileName)?.take(80) ?: "archive.tgz"
+        // Unique name per pick: two open install sheets must never share (and overwrite) one file.
+        val stamp = System.currentTimeMillis()
+        val name = "$stamp-${java.util.UUID.randomUUID().toString().take(8)}-$base"
         val out = File(dir, name)
-        context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }
-            ?: throw ExtException(UserError("bad-archive", ""))
+        val tmp = File(dir, ".$name.part")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { copyCapped(input, it, MAX_STAGE_BYTES) } }
+                ?: throw ExtException(UserError("bad-archive", ""))
+            check(tmp.renameTo(out)) { "could not finalize staged file" }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            tmp.delete()
+            throw e
+        } catch (e: Throwable) {
+            tmp.delete()
+            if (e is ExtException) throw e else throw ExtException(UserError("bad-archive", e.message.orEmpty()))
+        }
         out
+    }
+
+    fun removeStaged(file: File) {
+        val staging = File(context.cacheDir, "ext-staging").canonicalFile
+        val target = file.canonicalFile
+        if (target.parentFile == staging) io.github.jackwener.dsh.core.platform.NoFollowFiles.deleteTree(target)
     }
 
     private fun displayName(uri: Uri): String? = runCatching {
@@ -222,4 +243,21 @@ enum class ShareTarget {
             }
         }
     }
+}
+
+
+/** Maximum size of a locally imported plugin / skill archive (512 MB). */
+internal const val MAX_STAGE_BYTES = 512L * 1024L * 1024L
+
+internal fun copyCapped(input: java.io.InputStream, output: java.io.OutputStream, maxBytes: Long): Long {
+    val buf = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        total += n
+        if (total > maxBytes) throw java.io.IOException("archive too large (limit ${maxBytes / 1024 / 1024} MB)")
+        output.write(buf, 0, n)
+    }
+    return total
 }

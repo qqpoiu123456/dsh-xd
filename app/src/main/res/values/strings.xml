@@ -1134,4 +1134,26 @@
     <string name="image_remote">图片在远程电脑上（%1$s），手机无法显示</string>
     <string name="image_saved">已保存到 %1$s</string>
     <string name="image_save_failed">图片保存失败</string>
+
+    <string name="engine_memory_title">引擎内存上限</string>
+    <string name="engine_memory_desc">自动按手机内存分档（≤4GB 或低内存设备 384 MB，4–8GB 512 MB，8GB 及以上 768 MB）。切换后下次引擎重启生效；引擎启动参数里的 --max-old-space-size 优先。</string>
+    <string name="engine_memory_auto">自动</string>
+    <string name="engine_memory_after">重启后生效上限 %1$d MB</string>
+    <string name="engine_memory_running">当前运行 %1$d MB</string>
+    <string name="keep_alive_off">关闭</string>
+    <string name="keep_alive_smart">智能</string>
+    <string name="keep_alive_always">始终</string>
+    <string name="keep_alive_desc_off">按需启动，最后任务结束 5 分钟后停止引擎，最省电。</string>
+    <string name="keep_alive_desc_smart">最近 30 分钟内有对话或任务就保持运行；充电时保持已运行的引擎不停（但不会仅因充电自启）。</string>
+    <string name="storage_title">存储空间</string>
+    <string name="storage_shots">截图与工具图片</string>
+    <string name="storage_shots_desc">自动保留最近 30 个会话、总量 300 MB 以内；正在运行的会话永不淘汰</string>
+    <string name="storage_engine">引擎解包目录</string>
+    <string name="storage_engine_desc">保留当前引擎版本，清理旧版本与中断安装留下的目录</string>
+    <string name="storage_logs">引擎日志</string>
+    <string name="storage_logs_desc">清理历史轮转日志，保留当前正在写入的日志</string>
+    <string name="storage_cache">运行缓存</string>
+    <string name="storage_cache_desc">清理 Node 编译缓存，以及超过 24 小时的插件暂存与临时文件</string>
+    <string name="storage_clean">清理过期缓存</string>
+    <string name="storage_cleaned">已释放 %1$s</string>
 </resources>

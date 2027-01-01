@@ -42,7 +42,7 @@ Shizuku 用户服务（shell uid，可选）：ShellUserService
 | `TMPDIR` | `cacheDir/tmp` |
 | `NODE_EXTRA_CA_CERTS` | 由 `AndroidCAStore`（系统 CA 去掉用户停用的，加上用户安装的）导出的 PEM，摘要不变就不重写 |
 | `NODE_COMPILE_CACHE` | `cacheDir/node-compile-cache` |
-| `NODE_OPTIONS` | `--max-old-space-size=768`，只在 `EngineRuntimeEnv` 合并 |
+| `NODE_OPTIONS` | `--max-old-space-size=<档位>`（自动 384/512/768 或手动档位，可在引擎启动参数覆盖），只在 `EngineRuntimeEnv` 合并 |
 | `TZ` / `DSH_ANDROID_TZ` | 设备时区；时区变化后在空闲时重启引擎 |
 | `DEEPSEEK_API_KEY` | 已配置 API key 时才设置 |
 | `DSH_ANDROID_KEY_<ID>` | 每个已启用且存了 key 的第三方服务商一个 |
@@ -52,7 +52,7 @@ Shizuku 用户服务（shell uid，可选）：ShellUserService
 
 **停止**：没有运行中的会话且账号登录不在进行时，空闲 5 分钟后发 `shutdown`，等进程退出（超时则直接杀）。SDK 没有按会话取消的方法，所以用户点“停止”就是停掉整个引擎进程。
 
-**引擎常驻**（设置 → 关于 → 后台保活，默认关，#52）：插件自己的后台工作（心跳定时器、机器人连接）只活在 `:engine` 里，按需模式下会随空闲停止一起停掉。打开后不做空闲停止；`:main` 每次启动（含开机、App 更新）都拉起引擎，停止或异常退出后按 `RestartPolicy` 的退避重新拉起（熔断时不拉）；`EngineService` 以 `START_STICKY` 运行，进程被系统杀掉后由系统重建服务，服务再发 `EngineKeepAlive.ACTION_RESTORE` 广播唤醒 `:main` 重新启动 Node。有插件跑过后台会话（没有会话行的会话）或启用了名字像心跳 / 机器人的插件时，扩展页提示打开它（`EngineKeepAlive`）。
+**引擎常驻**（设置 → 关于 → 后台保活，三档：关闭 / 智能 / 始终，默认关闭，#52）分三种生命周期：**始终**（`Always`）不空闲停止，`:main` 启动（含开机、App 更新）与异常退出后拉起，`EngineService` 以 `START_STICKY` 运行，进程被杀后由系统重建并发 `ACTION_RESTORE` 唤醒 `:main`；**智能**（`Smart`）在最近 30 分钟有对话/任务或充电时保活（仅保持已运行的引擎，不只因充电冷启），窗口过后按普通空闲策略停止，`START_NOT_STICKY` 保证系统不会事后复活；**关闭**（`Off`）沿用原 5 分钟按需空闲停止。三种模式共享 `RestartPolicy` 熔断。有插件跑过后台会话或启用后台型插件时，扩展页仍提示开启常驻。
 
 **崩溃恢复**：SDK 管道 EOF、binder 死亡、`onServiceDisconnected` 三个信号只算一次。`RestartPolicy` 按 1/2/4 秒退避；10 分钟内 3 次失败就熔断，熔断期间不自动重启，自动化直接失败；稳定运行 60 秒后清零。dsh 的 `session/resume` 只会关闭悬空的工具调用，不会续跑，所以 `SessionStore.onEngineLost` 在退避后对每个中断的根会话 resume，再发一条续跑提示（告诉模型已有结果的工具调用不要重做）。每个任务最多自动续跑一次，再次中断或熔断时显示带“继续”按钮的错误。两个进程都被杀时，下次启动把残留的“运行中”会话标为中断。dsh 在事件持久化之前就会发通知，重启后的引擎可能复用序号，`LogSeqs` 按引擎代次给序号加偏移。
 

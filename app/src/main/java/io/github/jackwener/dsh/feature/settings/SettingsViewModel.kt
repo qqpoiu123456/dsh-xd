@@ -191,7 +191,33 @@ class SettingsViewModel @Inject constructor(
     fun setAutoTitle(on: Boolean) = viewModelScope.launch { repo.setAutoTitle(on) }
     fun setTitleModel(provider: String?, model: String?) = viewModelScope.launch { repo.setTitleModel(provider, model) }
     fun setTitleEffort(effort: String?) = viewModelScope.launch { repo.setTitleEffort(effort) }
-    fun setEngineKeepAlive(on: Boolean) = viewModelScope.launch { engine.setKeepAlive(on) }
+    fun setEngineKeepAliveMode(mode: io.github.jackwener.dsh.core.data.KeepAliveMode) =
+        viewModelScope.launch { engine.setKeepAliveMode(mode) }
+
+    fun setEngineMemoryMb(mb: Int?) = viewModelScope.launch { repo.setEngineMemoryMb(mb) }
+
+    data class StorageUi(val snapshot: io.github.jackwener.dsh.core.platform.StorageCleaner.Snapshot? = null, val cleaning: Boolean = false, val lastFreed: Long? = null)
+    val storage = MutableStateFlow(StorageUi())
+
+    fun refreshStorage() = viewModelScope.launch {
+        val snap = withContext(Dispatchers.IO) { io.github.jackwener.dsh.core.platform.StorageCleaner.snapshot(context) }
+        storage.value = storage.value.copy(snapshot = snap)
+    }
+
+    fun cleanStorage() {
+        if (storage.value.cleaning) return
+        viewModelScope.launch {
+            storage.value = storage.value.copy(cleaning = true)
+            val report = withContext(Dispatchers.IO) {
+                io.github.jackwener.dsh.core.platform.StorageCleaner.cleanNow(context, sessions.runningLocalSessionIds())
+            }
+            storage.value = StorageUi(report.after, cleaning = false, lastFreed = report.freedBytes)
+        }
+    }
+
+    fun formatBytes(bytes: Long): String = android.text.format.Formatter.formatShortFileSize(context, bytes)
+
+    fun runningHeapMb(): Int? = engine.activeHeapMb()
     fun setAgentScreen(on: Boolean) { viewModelScope.launch { repo.setAgentScreen(on) } }
     /** Only the degraded (untrusted) agent screen works on this phone (#60); the setting says what that means. */
     val agentScreenDegraded: Boolean get() = agentScreen.degradedReason != null

@@ -117,8 +117,19 @@ class ExtensionsViewModel @Inject constructor(
 
     /** A file picked in the + menu: staged, then the same flow as a typed link. */
     fun installFile(uri: Uri) = viewModelScope.launch {
-        runCatching { repo.stage(uri) }.onSuccess { install.start(it.path) }
-            .onFailure { install.start("") }
+        runCatching { repo.stage(uri) }.onSuccess { file ->
+            install.start(file.path)
+            // Keep the staged archive while the confirm / retry card is open; delete once installed or dismissed.
+            val s = install.state.value
+            if (s is io.github.jackwener.dsh.core.extensions.InstallFlow.State.Failed) repo.removeStaged(file)
+            else if (s !is io.github.jackwener.dsh.core.extensions.InstallFlow.State.Idle) {
+                install.state.first {
+                    it is io.github.jackwener.dsh.core.extensions.InstallFlow.State.Done ||
+                        it is io.github.jackwener.dsh.core.extensions.InstallFlow.State.Idle
+                }
+                repo.removeStaged(file)
+            }
+        }.onFailure { install.start("") }
     }
 
     /** 换个下载源重试: swap the primary registry (npm 官方 ⇄ npmmirror), apply it, then try again. */
@@ -139,7 +150,7 @@ class ExtensionsViewModel @Inject constructor(
     // ---- skills ----
 
     fun importSkillFile(uri: Uri) = viewModelScope.launch {
-        runCatching { repo.stage(uri) }.onSuccess { skills.preview(it.path) }
+        runCatching { repo.stage(uri) }.onSuccess { f -> skills.preview(f.path) { repo.removeStaged(f) } }
     }
 
     // ---- MCP ----

@@ -188,8 +188,30 @@ export function skillScripts(dir) {
   return [...new Set(filesOf(dir).map(f => SCRIPT_EXT.exec(f)?.[1]?.toLowerCase()).filter(Boolean))]
 }
 
+const PREVIEW_TTL_MS = 3600_000
+
 export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
   const previews = new Map()
+  const stagingRoot = () => join(paths.staging, 'skills')
+  // previews is in-memory: after an engine restart, staging/skills/* directories from a previous run were
+  // unreachable by the TTL loop below and stayed on disk forever. Sweep by mtime on disk as well.
+  const sweepStaging = (now = Date.now()) => {
+    for (const base of [stagingRoot()]) {
+      let names = []
+      try { names = readdirSync(base) } catch { continue }
+      for (const name of names) {
+        const dir = join(base, name)
+        try {
+          if (!statSync(dir).isDirectory()) continue
+          // Not in this process's map = left over from a dead engine run; its previewId can never be used again.
+          const cutoff = previews.has(name) ? PREVIEW_TTL_MS : 0
+          if (now - statSync(dir).mtimeMs >= cutoff) rmSync(dir, { recursive: true, force: true })
+        } catch {}
+      }
+    }
+    for (const [id, p] of previews) if (now - p.at > PREVIEW_TTL_MS) { previews.delete(id); rmSync(p.dir, { recursive: true, force: true }) }
+  }
+  sweepStaging()
   const root = () => paths.skills
   const exists = name => existsSync(join(paths.skills, name)) || existsSync(join(paths.skills, `${name}.md`))
 
@@ -197,22 +219,29 @@ export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
     async preview(input) {
       const previewId = randomUUID()
       const dir = join(paths.staging, 'skills', previewId)
-      await stageInput(input, dir, fetchImpl, env)
-      const skills = findSkills(dir).map(({ file, dir: owner }) => {
-        const parsed = parseSkill(readFileSync(file, 'utf8'))
-        const files = owner === undefined ? [basename(file)] : filesOf(owner)
-        const scripts = [...new Set(files.map(f => SCRIPT_EXT.exec(f)?.[1]?.toLowerCase()).filter(Boolean))]
-        const name = parsed.name ?? basename(owner ?? file, '.md')
-        return {
-          name, description: parsed.description ?? '', path: relative(dir, file), files: files.length, scripts,
-          valid: parsed.problem === undefined, ...parsed.problem ? { problem: parsed.problem } : {}, exists: exists(name),
-          _file: file, _dir: owner,
-        }
-      })
-      if (skills.length === 0) throw new SkillError('skill-invalid', { file: String(input), missing: 'SKILL.md' })
-      previews.set(previewId, { dir, skills, at: Date.now() })
-      for (const [id, p] of previews) if (Date.now() - p.at > 3600_000) { previews.delete(id); rmSync(p.dir, { recursive: true, force: true }) }
-      return { previewId, skills: skills.map(({ _file, _dir, ...s }) => s) }
+      try {
+        await stageInput(input, dir, fetchImpl, env)
+        const skills = findSkills(dir).map(({ file, dir: owner }) => {
+          const parsed = parseSkill(readFileSync(file, 'utf8'))
+          const files = owner === undefined ? [basename(file)] : filesOf(owner)
+          const scripts = [...new Set(files.map(f => SCRIPT_EXT.exec(f)?.[1]?.toLowerCase()).filter(Boolean))]
+          const name = parsed.name ?? basename(owner ?? file, '.md')
+          return {
+            name, description: parsed.description ?? '', path: relative(dir, file), files: files.length, scripts,
+            valid: parsed.problem === undefined, ...parsed.problem ? { problem: parsed.problem } : {}, exists: exists(name),
+            _file: file, _dir: owner,
+          }
+        })
+        if (skills.length === 0) throw new SkillError('skill-invalid', { file: String(input), missing: 'SKILL.md' })
+        previews.set(previewId, { dir, skills, at: Date.now() })
+        sweepStaging()
+        return { previewId, skills: skills.map(({ _file, _dir, ...s }) => s) }
+      } catch (error) {
+        // A rejected archive / missing SKILL.md used to leave its extracted tree in staging/skills forever.
+        previews.delete(previewId)
+        rmSync(dir, { recursive: true, force: true })
+        throw error
+      }
     },
     import(previewId, names, overwrite = []) {
       const p = previews.get(previewId)

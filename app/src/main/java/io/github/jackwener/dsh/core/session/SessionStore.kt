@@ -221,6 +221,9 @@ class SessionStore @Inject constructor(
 
     fun hasRunning() = states.values.any { it.value.running || it.value.runningCommand }
 
+    /** Local sessions with live runs: their screenshots are never evicted by storage cleanup. */
+    fun runningLocalSessionIds(): Set<String> = states.entries.filter { (_, v) -> v.value.hostId == null && (v.value.running || v.value.runningCommand) }.map { it.key }.toSet()
+
     /** Whether a conversation of [hostId] (null = this phone) runs. */
     fun hasRunning(hostId: String?) = states.values.any { (it.value.running || it.value.runningCommand) && it.value.hostId == hostId }
 

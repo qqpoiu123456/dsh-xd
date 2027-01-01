@@ -7,8 +7,10 @@ import java.util.zip.ZipInputStream
 
 /** Unpacks assets/engine.zip into files/engine/<sha> once per engine build. Runs in :engine. */
 object EngineInstaller {
+    fun currentSha(context: Context): String? =
+        runCatching { context.assets.open("engine.sha256").bufferedReader().use { it.readText().trim().take(16) } }.getOrNull()
     fun install(context: Context): File {
-        val sha = context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
+        val sha = currentSha(context) ?: error("missing engine.sha256")
         val root = File(context.filesDir, "engine")
         val dir = File(root, sha)
         val marker = File(dir, ".installed")

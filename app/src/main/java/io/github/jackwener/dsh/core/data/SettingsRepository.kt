@@ -148,14 +148,19 @@ data class Settings(
     val engineCompat: Boolean? = null,
     /** When the app turned 兼容模式 on by itself (epoch ms; 0 = it has not). */
     val engineCompatAutoAt: Long = 0,
-    /** 引擎常驻 (#52): the engine stays up (foreground service) instead of stopping when idle. Off by default. */
-    val engineKeepAlive: Boolean = false,
+    /** 引擎常驻 (#52): Off / Smart (30 分钟内有活动或充电时保活) / Always (始终常驻). Off by default. */
+    val engineKeepAliveMode: KeepAliveMode = KeepAliveMode.Off,
+    /** Node old-space heap override in MB (384 / 512 / 768); null = 按机型自动分档 (NodeMemoryPolicy). */
+    val engineMemoryMb: Int? = null,
     /** A plugin ran a background session (heartbeat, bot) at some point: 设置 → 扩展 may suggest [engineKeepAlive]. */
     val pluginBackgroundSeen: Boolean = false,
 ) {
     /** Built-in then user modes, in display order. */
     val allModes: List<SessionMode> get() = SessionModes.all(modes)
     fun mode(id: String?): SessionMode = SessionModes.resolve(id, modes)
+
+    /** Compatibility view: on = either Smart or Always is active. */
+    val engineKeepAlive: Boolean get() = engineKeepAliveMode != KeepAliveMode.Off
 
     val enabledGroups: Set<ToolGroup> get() = ToolGroup.entries.toSet() - disabledGroups
     /** The effective selection (falls back to DeepSeek when the provider/model is gone or disabled). */
@@ -251,7 +256,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val titleProvider = stringPreferencesKey("title_provider")
         val titleModel = stringPreferencesKey("title_model")
         val titleEffort = stringPreferencesKey("title_effort")
+        // Legacy boolean key (old installs wrote true/false); migrated on read, removed on first write of the new key.
         val engineKeepAlive = booleanPreferencesKey("engine_keep_alive")
+        val engineKeepAliveMode = stringPreferencesKey("engine_keep_alive_mode")
+        val engineMemoryMb = intPreferencesKey("engine_memory_mb")
         val engineNodeOptions = stringPreferencesKey("engine_node_options")
         // Key names from when 兼容模式 was `--jitless`.
         val engineCompat = booleanPreferencesKey("engine_jitless")
@@ -307,7 +315,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         titleProvider = this[K.titleProvider],
         titleModel = this[K.titleModel],
         titleEffort = this[K.titleEffort],
-        engineKeepAlive = this[K.engineKeepAlive] ?: false,
+        // Absent new key = pre-upgrade install: boolean true becomes Always (old behavior), false/absent Off.
+        engineKeepAliveMode = this[K.engineKeepAliveMode]?.let { id -> KeepAliveMode.entries.firstOrNull { it.name == id } }
+            ?: if (this[K.engineKeepAlive] == true) KeepAliveMode.Always else KeepAliveMode.Off,
+        engineMemoryMb = this[K.engineMemoryMb]?.takeIf { it in listOf(384, 512, 768) },
         engineNodeOptions = this[K.engineNodeOptions] ?: "",
         engineCompat = this[K.engineCompat],
         engineCompatAutoAt = this[K.engineCompatAutoAt] ?: 0,
@@ -396,7 +407,16 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     }
     /** null = the lowest level. */
     suspend fun setTitleEffort(effort: String?) = store.edit { if (effort == null) it.remove(K.titleEffort) else it[K.titleEffort] = effort }
-    suspend fun setEngineKeepAlive(on: Boolean) = store.edit { it[K.engineKeepAlive] = on }
+    suspend fun setEngineKeepAliveMode(mode: KeepAliveMode) = store.edit {
+        it[K.engineKeepAliveMode] = mode.name
+        it.remove(K.engineKeepAlive)
+    }
+    /** Legacy boolean setter: on = Always (explicit 引擎常驻), off = Off. */
+    suspend fun setEngineKeepAlive(on: Boolean) = setEngineKeepAliveMode(if (on) KeepAliveMode.Always else KeepAliveMode.Off)
+    /** null restores automatic device-based heap sizing. */
+    suspend fun setEngineMemoryMb(mb: Int?) = store.edit {
+        if (mb == null) it.remove(K.engineMemoryMb) else it[K.engineMemoryMb] = mb
+    }
     suspend fun setEngineNodeOptions(raw: String) = store.edit { it[K.engineNodeOptions] = raw.trim() }
     /** The user's 兼容模式 choice; it also ends an automatic one. */
     suspend fun setEngineCompat(on: Boolean) = store.edit { it[K.engineCompat] = on; it.remove(K.engineCompatAutoAt) }

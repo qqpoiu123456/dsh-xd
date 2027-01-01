@@ -1132,4 +1132,26 @@
     <string name="image_remote">Изображение находится на удалённом компьютере (%1$s), на телефоне его не показать</string>
     <string name="image_saved">Сохранено в %1$s</string>
     <string name="image_save_failed">Не удалось сохранить изображение</string>
+
+    <string name="engine_memory_title">Лимит памяти движка</string>
+    <string name="engine_memory_desc">Автоматически по объёму ОЗУ телефона (384 МБ до 4 ГБ и на устройствах с малым ОЗУ, 512 МБ для 4–8 ГБ, 768 МБ для 8 ГБ и выше). Применяется при следующем перезапуске движка; --max-old-space-size в параметрах движка имеет приоритет.</string>
+    <string name="engine_memory_auto">Авто</string>
+    <string name="engine_memory_after">При следующем запуске: %1$d МБ</string>
+    <string name="engine_memory_running">Сейчас работает: %1$d МБ</string>
+    <string name="keep_alive_off">Выкл.</string>
+    <string name="keep_alive_smart">Умный</string>
+    <string name="keep_alive_always">Всегда</string>
+    <string name="keep_alive_desc_off">Запуск по требованию, остановка через 5 минут после последней задачи. Минимальный расход батареи.</string>
+    <string name="keep_alive_desc_smart">Держит движок активным в течение 30 минут после диалога или задачи, а также не останавливает уже запущенный движок во время зарядки (но не запускает его на холодную только из-за зарядки).</string>
+    <string name="storage_title">Хранилище</string>
+    <string name="storage_shots">Снимки экрана и изображения инструментов</string>
+    <string name="storage_shots_desc">Хранит последние 30 диалогов в пределах 300 МБ; активные сессии не удаляются</string>
+    <string name="storage_engine">Распакованный движок</string>
+    <string name="storage_engine_desc">Сохраняет текущую версию движка и удаляет старые версии и прерванные установки</string>
+    <string name="storage_logs">Журналы движка</string>
+    <string name="storage_logs_desc">Удаляет старые ротированные журналы и сохраняет текущий записываемый файл</string>
+    <string name="storage_cache">Кэш выполнения</string>
+    <string name="storage_cache_desc">Очищает кэш компиляции Node, а также пакеты расширений и временные файлы старше 24 часов</string>
+    <string name="storage_clean">Очистить старый кэш</string>
+    <string name="storage_cleaned">Освобождено %1$s</string>
 </resources>

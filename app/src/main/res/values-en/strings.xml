@@ -1134,4 +1134,26 @@
     <string name="image_remote">The image is on the remote computer (%1$s) and can’t be shown on the phone</string>
     <string name="image_saved">Saved to %1$s</string>
     <string name="image_save_failed">Could not save the image</string>
+
+    <string name="engine_memory_title">Engine memory limit</string>
+    <string name="engine_memory_desc">Automatic sizing by phone RAM (384 MB up to 4 GB or low-RAM devices, 512 MB for 4–8 GB, 768 MB for 8 GB+). Applies on the next engine restart; an explicit --max-old-space-size in engine options takes priority.</string>
+    <string name="engine_memory_auto">Auto</string>
+    <string name="engine_memory_after">Next start: %1$d MB</string>
+    <string name="engine_memory_running">Running: %1$d MB</string>
+    <string name="keep_alive_off">Off</string>
+    <string name="keep_alive_smart">Smart</string>
+    <string name="keep_alive_always">Always</string>
+    <string name="keep_alive_desc_off">Starts on demand and stops the engine 5 minutes after the last task. Lowest battery use.</string>
+    <string name="keep_alive_desc_smart">Keeps the engine running for 30 minutes after a conversation or task, and keeps an already-running engine alive while charging (charging alone never cold-starts it).</string>
+    <string name="storage_title">Storage</string>
+    <string name="storage_shots">Screenshots and tool images</string>
+    <string name="storage_shots_desc">Keeps the latest 30 conversations up to 300 MB total; running sessions are never evicted</string>
+    <string name="storage_engine">Unpacked engine</string>
+    <string name="storage_engine_desc">Keeps the current engine version; removes old versions and interrupted installs</string>
+    <string name="storage_logs">Engine logs</string>
+    <string name="storage_logs_desc">Removes rotated log archives and keeps the log currently being written</string>
+    <string name="storage_cache">Runtime cache</string>
+    <string name="storage_cache_desc">Clears the Node compile cache plus staged plugins and temporary files older than 24 hours</string>
+    <string name="storage_clean">Clean old cache</string>
+    <string name="storage_cleaned">Freed %1$s</string>
 </resources>

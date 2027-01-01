@@ -207,15 +207,20 @@ class SkillsState(private val client: ExtensionsClient, private val scope: Corou
     }
 
     /** [input]: a staged file path, a raw SKILL.md URL or a GitHub repository / tree URL. */
-    fun preview(input: String) {
+    fun preview(input: String, onPreviewDone: (() -> Unit)? = null) {
         _import.value = Import(loading = true)
         scope.launch {
-            _import.value = try {
-                val p = client.skillPreview(input.trim())
-                if (p.error != null) Import(error = p.error)
-                // Valid and new ones are ticked; same-name ones wait for 覆盖 / 跳过.
-                else Import(preview = p, selected = p.skills.filter { it.valid }.map { it.name }.toSet())
-            } catch (e: ExtException) { Import(error = e.error) }
+            try {
+                _import.value = try {
+                    val p = client.skillPreview(input.trim())
+                    if (p.error != null) Import(error = p.error)
+                    // Valid and new ones are ticked; same-name ones wait for 覆盖 / 跳过.
+                    else Import(preview = p, selected = p.skills.filter { it.valid }.map { it.name }.toSet())
+                } catch (e: ExtException) { Import(error = e.error) }
+            } finally {
+                // Engine copies preview contents into its own staging dir before returning: source zip is no longer needed.
+                runCatching { onPreviewDone?.invoke() }
+            }
         }
     }
 
