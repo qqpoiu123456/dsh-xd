@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.core.update
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -89,9 +90,11 @@ class UpdateManifestTest {
     }
 
     @Test fun sourcesStartWithTheReleaseAssetAndAreHttps() {
-        assertEquals("https://github.com/jackwener/DSH-Android/releases/latest/download/update.json", UpdateManifest.SOURCES.first())
+        // This fork publishes releases from its own repository (UpdateManifest.REPO), never upstream's.
+        assertEquals("https://github.com/qqpoiu123456/dsh-xd/releases/latest/download/update.json", UpdateManifest.SOURCES.first())
         assertTrue(UpdateManifest.SOURCES.all { it.startsWith("https://") })
-        assertTrue(UpdateManifest.SOURCES.any { it.startsWith("https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/update/latest.json") })
+        assertTrue(UpdateManifest.SOURCES.any { it.startsWith("https://cdn.jsdelivr.net/gh/qqpoiu123456/dsh-xd@main/update/latest.json") })
+        assertFalse(UpdateManifest.SOURCES.any { it.contains("jackwener/") })
     }
 
     @Test fun policyChecksOncePerDay() {
